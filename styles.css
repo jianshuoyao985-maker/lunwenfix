@@ -873,3 +873,26 @@ progress { width: 100%; height: 8px; margin-top: 10px; accent-color: var(--green
   .view-entering > .workspace { animation: none; }
   .button, .chip, .drop-zone, .start-button .icon { transition: none; }
 }
+
+/* Read-only preflight, on the existing responsive workspace. */
+.launch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.launch-actions > .button { min-height: 54px; }
+.template-action { margin: 5px 0 8px; }
+.generate-box > .primary-action + .primary-action { margin-top: 8px; }
+.audit-intro { max-width: 67ch; }
+.audit-cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: 11px; padding: 0; }
+.audit-card { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--paper); overflow-wrap: anywhere; }
+.audit-card h3 { margin: 5px 0; font-size: 16px; }
+.audit-card p { margin: 5px 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.audit-level { color: #745323; background: #fbefd7; display: inline-block; border-radius: 4px; padding: 3px 8px; font-weight: 700; font-size: 12px; }
+.audit-attention .audit-level { color: #8a3430; background: #fae8e5; }
+.audit-location summary { padding: 3px 0; color: var(--green); font-size: 13px; cursor: pointer; }
+.audit-location ol { padding-inline-start: 21px; font-size: 13px; }
+.audit-location li + li { margin-top: 6px; }
+.audit-coverage { padding: 10px 14px; border-radius: 8px; background: var(--wash); margin-top: 16px; }
+.audit-coverage h3 { margin: 0; font-size: 15px; }
+.audit-coverage ul { margin: 6px 0 0; padding-inline-start: 19px; font-size: 13px; color: var(--muted); }
+@media (max-width: 460px) {
+  .launch-actions > .button { min-height: 48px; }
+  .audit-cards { grid-template-columns: minmax(0, 1fr); }
+}

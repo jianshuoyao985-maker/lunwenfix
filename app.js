@@ -16,7 +16,10 @@
     remove(key) {try{sessionStorage.removeItem(key);}catch(_){}}
   };
   const cloudMode = () => backendReady && $('useCloud').checked;
-  function saveChat() {storage.set('lunwenfix-v3-chat', {rules, rows, context, history:history.slice(-12), conversation:conversation.slice(-40)});}
+  const hasEdits = () => rules && (Object.values(rules.sections).some(style=>style.enabled) ||
+    rules.page.paper!=='keep' || Object.entries(rules.page).some(([k,v])=>k!=='paper'&&v!==null));
+  const pendingText=()=>Boolean($('message').value.trim());
+  function saveChat() {storage.set('lunwenfix-v4-chat', {rules, rows, context, history:history.slice(-12), conversation:conversation.slice(-40)});}
 
   /* ---------- 格式清单下拉框：常用预设，点击后立即写入当前规则 ---------- */
   const PARAGRAPH_PRESETS = {
@@ -40,9 +43,9 @@
       {id:'song-si-bold', label:'宋体四号 · 加粗 · 左对齐', style:{font:'宋体',size:14,line:{mode:'multiple',value:1.5},align:'left',first_line:0,bold:true,space_before:6,space_after:6}}
     ],
     reference: [
-      {id:'song-wuhao', label:'宋体五号 · GB/T 7714 悬挂', style:{font:'宋体',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}},
-      {id:'fangsong-wuhao', label:'仿宋五号 · GB/T 7714 悬挂', style:{font:'仿宋',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}},
-      {id:'kai-wuhao', label:'楷体五号 · GB/T 7714 悬挂', style:{font:'楷体',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}}
+      {id:'song-wuhao', label:'宋体五号 · 悬挂 2 字符', style:{font:'宋体',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}},
+      {id:'fangsong-wuhao', label:'仿宋五号 · 悬挂 2 字符', style:{font:'仿宋',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}},
+      {id:'kai-wuhao', label:'楷体五号 · 悬挂 2 字符', style:{font:'楷体',size:10.5,line:{mode:'multiple',value:1},align:'left',first_line:0,bold:null,space_before:0,space_after:0}}
     ]
   };
   const MARGIN_PRESETS = [
@@ -52,9 +55,10 @@
     {id:'wide', label:'上下 2.5 / 左右 3 cm', value:[2.5,2.5,3,3]},
     {id:'narrow', label:'上下 2.0 / 左右 2.5 cm', value:[2,2,2.5,2.5]}
   ];
-  const styleSignature = style => JSON.stringify({enabled:!!style.enabled,font:style.font,size:style.size,line:[style.line.mode,style.line.value],align:style.align,first_line:style.first_line,bold:style.bold,space_before:style.space_before,space_after:style.space_after});
+  const styleSignature = style => JSON.stringify({enabled:!!style.enabled,font:style.font,latin_font:style.latin_font||'Times New Roman',size:style.size,line:[style.line.mode,style.line.value],align:style.align,first_line:style.first_line,bold:style.bold,space_before:style.space_before,space_after:style.space_after});
   const presetIdFor = (scope, style) => {
     if (!style.enabled) return 'keep';
+    if(style.fields.length!==window.LunwenRules.fullFields(scope).length || !style.fields.every(k=>window.LunwenRules.fullFields(scope).includes(k))) return 'custom';
     const signature = styleSignature(style);
     const match = (PARAGRAPH_PRESETS[scope] || []).find(preset => styleSignature({...preset.style, enabled:true}) === signature);
     return match ? match.id : 'custom';
@@ -82,11 +86,12 @@
   function applyPreset(scope, id) {
     if (id === 'custom') return;
     pushHistory();
-    if (id === 'keep') rules.sections[scope].enabled = false;
+    if (id === 'keep') window.LunwenRules.setFields(rules.sections[scope],[]);
     else {
       const preset = (PARAGRAPH_PRESETS[scope] || []).find(item => item.id === id);
       if (!preset) return;
-      Object.assign(rules.sections[scope], preset.style, {enabled:true});
+      Object.assign(rules.sections[scope], preset.style, {latin_font:'Times New Roman'});
+      window.LunwenRules.setFields(rules.sections[scope],window.LunwenRules.fullFields(scope));
     }
     commitRuleChange(scope);
   }
@@ -128,7 +133,10 @@
   }
   function controls() {
     const cloud = cloudMode();
-    $('run').disabled = !file || !rules || busy || chatting || (cloud && !backendReady);
+    $('run').disabled = !file || !rules || busy || chatting || !(hasEdits()||pendingText()) || (cloud && !backendReady);
+    $('checkOnly').disabled = !file || !/\.docx$/i.test(file.name) || busy || chatting;
+    $('previewCheck').disabled = !connected || busy || chatting;
+    $('applyDefault').disabled = !rules || busy || chatting;
     $('send').disabled = !rules || busy || chatting;
     $('message').disabled = busy || chatting;
     $('file').disabled = busy;
@@ -186,7 +194,7 @@
   }
   function paintChat() {
     $('messages').replaceChildren();
-    message('assistant', '你好，把学校的格式要求发给我就好。\n文档默认只在当前浏览器内处理，不会上传。我会列出识别到的设置，你可以接着补充，或撤回上一轮。页眉页脚、目录、封面、公式等请自行核对。');
+    message('assistant', '把学校的排版要求粘贴到这里，我会列出能处理的属性。没有指定的属性默认不改。\n只想查看交稿风险？直接选择 .docx 后点击「检查交稿风险」，不会生成或改动 Word 文件。');
     for (const m of conversation) message(m.role, m.text, m.changes, m.warnings);
   }
   function paintRules(changed = []) {
@@ -233,13 +241,13 @@
       const item = el('div', null, 'rule-row' + (changed.includes(row.scope) ? ' changed' : ''));
       const dd = el('dd');
       if (row.scope === 'page') dd.append(pageEditor(row));
-      else if (PARAGRAPH_PRESETS[row.scope]) dd.append(paragraphEditor(row));
+      else if (PARAGRAPH_PRESETS[row.scope] || rules.sections[row.scope].enabled) dd.append(paragraphEditor(row));
       else dd.textContent = row.value;
       item.append(el('dt', row.label), dd);
       (['body','heading1','heading2','reference','page'].includes(row.scope) ? main : extra).append(item);
     }
     more.append(extra); $('ruleSummary').append(main, more);
-    $('summaryNote').textContent = history.length || (defaultsData && JSON.stringify(rules)!==JSON.stringify(defaultsData.rules)) ? '已按描述更新 · 未提及的项目沿用当前值' : '未指定的项目使用下方默认值';
+    $('summaryNote').textContent = hasEdits() ? '清单之外的属性不改；审核后再生成副本' : '默认保留原文档格式，可选预设或输入要改的属性';
   }
   async function sendMessage() {
     const text = $('message').value.trim();
@@ -249,14 +257,15 @@
     message('user', text);
     try {
       let data;
-      if (aiAvailable && $('useAi').checked) {
+      const legacy=cloudMode()&&window.LunwenRules.legacyForCloud(rules);
+      if (legacy && aiAvailable && $('useAi').checked) {
         // AI 模式仅发送格式描述、规则清单与段落范围；绝不发送论文文件或正文。
-        data = await jsonFetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text,rules,context,use_ai:true})});
+        data = await jsonFetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text,rules:legacy,context,use_ai:true})});
       } else {
         data = window.LunwenRules.parse(text, rules, context);
       }
       history.push(snapshot);
-      rules = data.rules; rows = data.summary; context = data.context;
+      rules = window.LunwenRules.validate(data.rules); rows = window.LunwenRules.summary(rules); context = data.context;
       conversation.push({role:'user', text}, {role:'assistant', text:data.reply, changes:data.changes, warnings:data.warnings});
       message('assistant', data.reply, data.changes, data.warnings);
       paintRules((data.changes || []).map(x => x.scope)); saveChat(); $('message').value = '';
@@ -266,18 +275,21 @@
     finally {chatting = false; controls(); $('sendLabel').textContent = '发送要求';}
   }
   $('chatForm').addEventListener('submit', event => {event.preventDefault(); sendMessage();});
+  $('message').addEventListener('input',controls);
   $('message').addEventListener('keydown', event => {if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {event.preventDefault(); sendMessage();}});
-  document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {$('message').value = button.dataset.example; $('message').focus();}));
+  document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {$('message').value = button.dataset.example; controls(); $('message').focus();}));
   $('undo').addEventListener('click', () => {
     const old = history.pop(); if (!old) return;
     ({rules, rows, context, conversation} = old); paintChat(); paintRules(); controls(); saveChat();
   });
-  $('reset').addEventListener('click', () => {
-    history.push({rules, rows, context, conversation:conversation.slice()});
-    rules = defaultsData.rules; rows = defaultsData.summary; context = ['body'];
-    conversation.push({role:'assistant', text:'已恢复默认格式。可以重新描述要求，或点击撤回恢复刚才的设置。'});
+  function replaceRules(next,text) {
+    pushHistory();
+    rules=next; rows=window.LunwenRules.summary(rules); context=['body'];
+    conversation.push({role:'assistant',text});
     paintChat(); paintRules(); controls(); saveChat();
-  });
+  }
+  $('reset').addEventListener('click', () => replaceRules(window.LunwenRules.preserve(),'已清空修改项，保留原稿格式。可撤回本次操作。'));
+  $('applyDefault').addEventListener('click', () => replaceRules(window.LunwenRules.defaults(),'已选择通用排版规则。这不等于符合任何一所学校的格式要求，请根据自己的规范核对。'));
   function rejectFile(text) {
     file = null;
     $('file').value = '';
@@ -294,6 +306,7 @@
     if (!cloudMode() && !/\.docx$/i.test(selected.name)) {rejectFile('请先用 Word / WPS 把旧版 .doc 另存为 .docx，再上传。'); return;}
     if (!selected.size || selected.size > maxMB*1024*1024) {rejectFile('请选择非空且不超过 ' + maxMB + ' MB 的文件。'); return;}
     uploadError('');
+    window.LunwenDownloads.clearView($('result'));
     file = selected;
     const mb = file.size/1024/1024;
     const sizeLabel = mb >= 1 ? mb.toFixed(2) + ' MB' : Math.max(1, Math.round(file.size/1024)) + ' KB';
@@ -313,7 +326,7 @@
     } else {
       hint.hidden = true;
     }
-    status(options.sample ? '示例文档已加载。可以点击快捷话术或输入排版要求，再生成并下载。' : '已选择论文。可继续描述要求，或按当前格式生成。');
+    status(options.sample ? '示例已选中，可先查看交稿风险，再试着按要求排版。' : '已选择论文。可先检查，或输入要修改的格式。');
     controls();
   }
   $('file').addEventListener('change', () => chooseFile($('file').files[0]));
@@ -323,20 +336,40 @@
   for (const type of ['dragleave','drop']) $('dropZone').addEventListener(type, event => {event.preventDefault(); $('dropZone').classList.remove('dragover'); if (type === 'drop') chooseFile(event.dataTransfer.files[0]);});
 
   /* 一键加载内置示例文档，走与真实上传完全相同的本地流程。 */
-  $('loadSample').addEventListener('click', async () => {
+  async function loadSample(autoCheck=false) {
     if (busy || chatting) return;
-    const button = $('loadSample'), label = button.textContent;
-    button.disabled = true; button.textContent = '正在准备示例…';
+    const button=$('loadSample'), label=button.textContent;
+    busy=true; controls(); button.textContent='正在准备示例…';
     try {
       if (!window.LunwenSample) throw new Error('示例文档组件未加载，请刷新页面后重试。');
-      const sample = await window.LunwenSample.create();
-      chooseFile(sample, {sample:true});
-      $('message').focus();
-    } catch (error) {
-      $('uploadError').textContent = friendlyError(error);
+      const sample=await window.LunwenSample.create({audit:true});
+      busy=false;
+      chooseFile(sample,{sample:true});
+      if (autoCheck) await inspectLocal();
+      else $('checkOnly').focus({preventScroll:true});
+    } catch(error) {
+      uploadError(friendlyError(error));
+    } finally {busy=false;button.textContent=label;controls();}
+  }
+  $('loadSample').addEventListener('click',()=>loadSample());
+  $('previewCheck').addEventListener('click',()=>loadSample(true));
+  async function inspectLocal() {
+    if (!file || !/\.docx$/i.test(file.name) || busy || chatting) return;
+    busy=true; controls(); $('checkLabel').textContent='正在检查…';
+    try {
+      const report=await window.LunwenFormatter.inspect(file,progress);
+      window.LunwenDownloads.renderAudit($('result'),report);
+      if(window.LunwenMobileTabs) window.LunwenMobileTabs.setActive('result');
+      status('只读检查已完成，未改动文档。');scrollToResult();
+    } catch(error) {
+      status(friendlyError(error),true);
+      $('status').tabIndex=-1;$('status').focus({preventScroll:true});
+    } finally {
+      busy=false;$('progress').hidden=true;$('progress').value=0;
+      $('checkLabel').textContent='检查交稿风险';controls();
     }
-    finally {button.disabled = false; button.textContent = label;}
-  });
+  }
+  $('checkOnly').addEventListener('click',inspectLocal);
 
   function showResult(data) {
     window.LunwenDownloads.render($('result'), data);
@@ -369,8 +402,10 @@
     $('resume').append(link);
   }
   async function cloudGenerate() {
+    const legacy=window.LunwenRules.legacyForCloud(rules);
+    if(!legacy) throw new Error('云端增强不支持精确修改或分别处理图题、表题，请取消勾选后用本机生成。');
     progress('正在上传论文，请保持网络连接…', null);
-    const form = new FormData(); form.append('file', file); form.append('rules', JSON.stringify(rules)); form.append('make_pdf', $('makePdf').checked ? '1' : '0');
+    const form = new FormData(); form.append('file', file); form.append('rules', JSON.stringify(legacy)); form.append('make_pdf', $('makePdf').checked ? '1' : '0');
     const data = await jsonFetch('/api/jobs', {method:'POST',body:form}, 180000);
     const job = {token:data.token,share_url:data.share_url};
     storage.set('lunwenfix-v3-job', job); resumeNotice(job, '论文已上传，处理结果可从此处取回。');
@@ -378,7 +413,8 @@
   }
   $('run').addEventListener('click', async () => {
     if (!file || busy || chatting) return;
-    if ($('message').value.trim() && !(await sendMessage())) return;
+    if (pendingText() && !(await sendMessage())) return;
+    if(!hasEdits()){status('还没有可应用的修改项。请核对要求，或直接检查交稿风险。',true);return;}
     busy = true; controls(); $('progress').hidden = false; $('runLabel').textContent = '正在整理…';
     // 浏览器卡顿兜底：处理超过 15 秒仍无结果时给出可操作提示（不打断处理）。
     const slowTimer = window.setTimeout(() => {
@@ -412,7 +448,7 @@
         $('largeFileHint').textContent = '处理中断：' + text;
       }
     }
-    finally {window.clearTimeout(slowTimer); busy = false; $('progress').hidden = true; $('progress').value = 0; $('runLabel').textContent = '生成排版文件'; controls();}
+    finally {window.clearTimeout(slowTimer); busy = false; $('progress').hidden = true; $('progress').value = 0; $('runLabel').textContent = '生成排版副本'; controls();}
   });
   $('useCloud').addEventListener('change', () => {
     if (file && !cloudMode() && !/\.docx$/i.test(file.name)) {
@@ -449,14 +485,14 @@
       : '你正在微信中使用。本机结果默认只在当前微信浏览器内存在，关闭后销毁；若下载受限，建议从右上角选择“在浏览器打开”，再重新选择论文。';
   }
   function restoreChat() {
-    const saved = storage.get('lunwenfix-v3-chat');
+    const saved = storage.get('lunwenfix-v4-chat');
     if (saved && Array.isArray(saved.conversation) && Array.isArray(saved.history)) {
       try {
         rules=window.LunwenRules.validate(saved.rules);rows=window.LunwenRules.summary(rules);
         context=Array.isArray(saved.context)?saved.context:['body'];
         history=saved.history.filter(h=>{try{window.LunwenRules.validate(h.rules);return Array.isArray(h.rows)&&Array.isArray(h.context)&&Array.isArray(h.conversation);}catch(_){return false;}}).slice(-12);
         conversation=saved.conversation.slice(-40).filter(m=>m&&typeof m.text==='string');
-      }catch(_){storage.remove('lunwenfix-v3-chat');}
+      }catch(_){storage.remove('lunwenfix-v4-chat');}
     }
     if (location.hash.startsWith('#format=')) {
       try {
@@ -472,7 +508,7 @@
   }
   async function startLocal(notice = '') {
     local = true; backendReady = false; aiAvailable = false;
-    defaultsData = {rules:window.LunwenRules.defaults(),max_upload_mb:40,ai_available:false};
+    defaultsData = {rules:window.LunwenRules.preserve(),max_upload_mb:40,ai_available:false};
     defaultsData.summary = window.LunwenRules.summary(defaultsData.rules);
     rules = defaultsData.rules; rows = defaultsData.summary; maxMB = 40; connected = true;
     $('connection').hidden = !notice;
@@ -506,7 +542,7 @@
       const address = new URL(base, location.href);
       if (address.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(address.hostname)) throw new Error('处理服务地址需要使用 HTTPS。');
       defaultsData = await jsonFetch('/api/rules', {}, 15000);
-      rules = defaultsData.rules; rows = defaultsData.summary; maxMB = defaultsData.max_upload_mb || 40;
+      rules=window.LunwenRules.preserve();rows=window.LunwenRules.summary(rules); maxMB = defaultsData.max_upload_mb || 40;
       aiAvailable = !!defaultsData.ai_available; backendReady = true; connected = true;
       $('connection').hidden = true; $('connection').classList.remove('error');
       modeUI(); restoreChat();

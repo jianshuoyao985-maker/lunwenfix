@@ -96,9 +96,9 @@ window.LunwenFormatter = (() => {
     if(/^(参考文献|References)$/i.test(compact))return ['heading1','reference'];
     if(/^(致谢|附录[A-Z一二三四五0-9]*|目录)$/i.test(compact))return [compact==='目录'?'protected':'heading1','body'];
     if(/^(关键词|关键字|Key\s*words)\s*[:：]/i.test(text))return ['keyword','body'];
-    if(/^\s*\[\d+\]/.test(text))return ['reference',region];
     if(info.kind)return [info.kind,'body'];
-    if(/^[图表]\s*\d+/.test(text)&&text.length<140)return ['caption',region];
+    const caption=captionInfo(text);
+    if(caption)return [caption.scope,region];
     if(text.length<=70&&!/[。！？；]/.test(text)) {
       if(/^第[一二三四五六七八九十百0-9]+[章节]\s*\S/.test(text)||/^[一二三四五六七八九十]+[、．.]\s*\S/.test(text))return ['heading1','body'];
       const m=text.match(/^(\d{1,2}(?:[.．]\d{1,2}){0,2})(?:[、.]?\s+)(\S.+)$/);
@@ -106,30 +106,79 @@ window.LunwenFormatter = (() => {
     }
     return [region==='reference'?'reference':region==='abstract'?'abstract':'body',region];
   }
-  function formatRun(rpr,style) {
-    const fonts=ensure(rpr,'rFonts');remove(fonts,['asciiTheme','hAnsiTheme','eastAsiaTheme','cstheme','csTheme']);
-    set(fonts,{eastAsia:style.font,ascii:style.latin_font,hAnsi:style.latin_font,cs:style.latin_font});
-    for(const tag of ['sz','szCs'])set(ensure(rpr,tag),{val:Math.round(style.size*2)});
-    if(style.bold!==null)for(const tag of ['b','bCs'])set(ensure(rpr,tag),{val:style.bold?'1':'0'});
+  function captionInfo(text) {
+    const plain=text.normalize('NFKC');
+    const m=plain.match(/^\s*(图|表|Fig(?:ure)?\.?|Table)\s*([A-Z]?\d+(?:\s*[-.．–]\s*\d+)*)(?:\s|[:：.、．]|(?=\p{Script=Han})|$)/iu);
+    const tail=m&&plain.slice(m[0].length).trim();
+    // Don't treat “图1显示……” or “Table 2 shows …” as captions.
+    if(!m||plain.length>140||/^(?:所示|显示|表明|由此|展示了|中(?:的|有)|显示了|可见|可知|列出了|说明了|反映了|可看到|为例|是[^属]|shows?\b|illustrates?\b|presents?\b)/i.test(tail)) return null;
+    return {scope:/^(图|fig)/i.test(m[1])?'figure_caption':'table_caption',id:m[2].replace(/\s+/g,'').replace(/[.．–]/g,'-').toUpperCase()};
   }
-  function formatParagraph(p,style,heading,kind) {
-    const ppr=ensure(p,'pPr');set(ensure(ppr,'jc'),{val:style.align});
-    set(ensure(ppr,'snapToGrid'),{val:'0'});set(ensure(ppr,'contextualSpacing'),{val:'0'});
-    if(heading)set(ensure(ppr,'keepNext'),{val:'1'});
-    const spacing=ensure(ppr,'spacing');remove(spacing,['beforeLines','afterLines','beforeAutospacing','afterAutospacing']);
-    set(spacing,{before:Math.round(style.space_before*20),after:Math.round(style.space_after*20),line:Math.round(style.line.value*(style.line.mode==='multiple'?240:20)),lineRule:style.line.mode==='multiple'?'auto':style.line.mode});
-    const ind=ensure(ppr,'ind');
-    if(kind==='reference') {
-      // GB/T 7714：左缩进 2 字符 + 悬挂 2 字符（首行顶格）
-      const width=Math.round(2*style.size*20);
-      remove(ind,['firstLine','hanging','firstLineChars','hangingChars','left','leftChars','start','startChars']);
-      set(ind,{left:width,leftChars:200,hanging:width,hangingChars:200});
-    } else {
-      remove(ind,['firstLine','hanging','firstLineChars','hangingChars']);
-      set(ind,{firstLine:Math.round(style.first_line*style.size*20),firstLineChars:Math.round(style.first_line*100)});
+  function setChanged(node, values) {
+    const diff=Object.fromEntries(Object.entries(values).filter(([k,v])=>attr(node,k)!==String(v)));
+    if(!Object.keys(diff).length) return false;
+    set(node,diff);return true;
+  }
+  function removeChanged(node, names) {
+    const present=names.filter(k=>node.hasAttributeNS(W,k));
+    if(!present.length) return false;
+    remove(node,present);return true;
+  }
+  function formatRun(rpr,style,fields,changed) {
+    if(fields.has('font')||fields.has('latin_font')) {
+      const fonts=ensure(rpr,'rFonts');
+      if(fields.has('font')) {
+        const removed=removeChanged(fonts,['eastAsiaTheme']);
+        if(setChanged(fonts,{eastAsia:style.font})||removed) changed.add('font');
+      }
+      if(fields.has('latin_font')) {
+        const removed=removeChanged(fonts,['asciiTheme','hAnsiTheme','cstheme','csTheme']);
+        if(setChanged(fonts,{ascii:style.latin_font,hAnsi:style.latin_font,cs:style.latin_font})||removed) changed.add('latin_font');
+      }
     }
-    formatRun(ensure(ppr,'rPr'),style);
-    for(const run of all(p,'r'))if(ancestor(run,'p')===p)formatRun(ensure(run,'rPr'),style);
+    if(fields.has('size')) {
+      for(const tag of ['sz','szCs']) if(setChanged(ensure(rpr,tag),{val:Math.round(style.size*2)})) changed.add('size');
+    }
+    if(fields.has('bold')&&style.bold!==null) {
+      for(const tag of ['b','bCs']) if(setChanged(ensure(rpr,tag),{val:style.bold?'1':'0'})) changed.add('bold');
+    }
+  }
+  function formatParagraph(p,style) {
+    const fields=new Set(style.fields),changed=new Set();
+    if(fields.has('bold')&&style.bold===null) fields.delete('bold');
+    if(!fields.size) return changed;
+    const ppr=ensure(p,'pPr');
+    if(fields.has('align')&&setChanged(ensure(ppr,'jc'),{val:style.align})) changed.add('align');
+    if(fields.has('line')||fields.has('space_before')||fields.has('space_after')) {
+      const spacing=ensure(ppr,'spacing');
+      if(fields.has('line')) {
+        const snap=setChanged(ensure(ppr,'snapToGrid'),{val:'0'});
+        if(setChanged(spacing,{line:Math.round(style.line.value*(style.line.mode==='multiple'?240:20)),lineRule:style.line.mode==='multiple'?'auto':style.line.mode})||snap) changed.add('line');
+      }
+      const contextual=(fields.has('space_before')||fields.has('space_after'))&&setChanged(ensure(ppr,'contextualSpacing'),{val:'0'});
+      for(const side of ['before','after']) if(fields.has('space_'+side)) {
+        const removed=removeChanged(spacing,[side+'Lines',side+'Autospacing']);
+        if(setChanged(spacing,{[side]:Math.round(style['space_'+side]*20)})||removed||contextual) changed.add('space_'+side);
+      }
+    }
+    if(fields.has('first_line')||fields.has('hanging')) {
+      const ind=ensure(ppr,'ind'),plainRun=all(p,'r').find(run=>ancestor(run,'p')===p);
+      const sourceSize=Number(attr(direct(direct(ppr,'rPr'),'sz'),'val')||attr(direct(direct(plainRun,'rPr'),'sz'),'val'));
+      const size=fields.has('size')?style.size:sourceSize>0?sourceSize/2:12;
+      if(fields.has('hanging')) {
+        const width=Math.round(2*size*20);
+        const removed=removeChanged(ind,['firstLine','firstLineChars','start','startChars']);
+        if(setChanged(ind,{left:width,leftChars:200,hanging:width,hangingChars:200})||removed) changed.add('hanging');
+      } else {
+        const removed=removeChanged(ind,['hanging','hangingChars']);
+        if(setChanged(ind,{firstLine:Math.round(style.first_line*size*20),firstLineChars:Math.round(style.first_line*100)})||removed) changed.add('first_line');
+      }
+    }
+    if(['font','latin_font','size','bold'].some(k=>fields.has(k))) {
+      formatRun(ensure(ppr,'rPr'),style,fields,changed);
+      for(const run of all(p,'r')) if(ancestor(run,'p')===p) formatRun(ensure(run,'rPr'),style,fields,changed);
+    }
+    return changed;
   }
   /* 封面保守识别：仅当前 30 段反复出现学校/学院/学号等关键词，且能找到摘要或章节起点时才启用。 */
   function coverBoundary(plain) {
@@ -140,9 +189,8 @@ window.LunwenFormatter = (() => {
     return end>0?end:0;
   }
   const memoryError = error => error && (error instanceof RangeError || /memory|allocation|out of memory|内存/i.test(String(error.message||error)));
-  async function format(file,inputRules,onProgress=()=>{}) {
-    const rules=window.LunwenRules.validate(inputRules);
-    if(!/\.docx$/i.test(file.name))throw new Error('本机处理支持 .docx。请先在 Word / WPS 中将旧版 .doc 另存为 .docx，再上传。');
+  async function openDocument(file,onProgress) {
+    if(!/\.docx$/i.test(file.name))throw new Error('本机处理支持 .docx。请先在 Word / WPS 中将旧版 .doc 另存为 .docx。');
     if(!file.size||file.size>40*1024*1024)throw new Error('请选择非空且不超过 40 MB 的 .docx 文件。');
     onProgress('正在本机读取文档…',3);
     let bytes;try{bytes=await file.arrayBuffer();}catch(error){
@@ -157,75 +205,159 @@ window.LunwenFormatter = (() => {
     const doc=xml(await zip.file('word/document.xml').async('string')),root=doc.documentElement;
     if(root.namespaceURI!==W||root.localName!=='document')throw new Error('暂不支持 Strict OOXML，请在 Word 中另存为普通 .docx。');
     const body=direct(root,'body');if(!body)throw new Error('文档缺少正文。');
-    const before=fingerprint(root),styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
-    const formatted={},preserved={},count=(obj,key)=>obj[key]=(obj[key]||0)+1;
-    const paragraphs=all(body,'p');
-    const textOf=p=>all(p,'t').filter(t=>ancestor(t,'p')===p).map(t=>t.textContent).join('').trim();
-    const plain=paragraphs.map(textOf),coverEnd=coverBoundary(plain);
+    const styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
+    return {zip,doc,root,body,styles,bytes};
+  }
+
+  async function walkDocument({body,styles},onProgress,verb,visit) {
+    const paragraphs=all(body,'p'), plain=paragraphs.map(p=>all(p,'t').filter(t=>ancestor(t,'p')===p).map(t=>t.textContent).join('').trim());
+    const coverEnd=coverBoundary(plain);
     let region='body',fieldDepth=0;
-    for(let i=0;i<paragraphs.length;i++) {
+    for(let i=0;i<paragraphs.length;i++){
       if(i%25===0){
-        const percent=20+Math.round(i/Math.max(1,paragraphs.length)*62);
-        onProgress('正在整理第 '+(i+1)+' / '+paragraphs.length+' 段…',percent);
-        await new Promise(r=>setTimeout(r,0)); // 让出主线程，降低浏览器卡顿
+        onProgress('正在'+verb+'第 '+(i+1)+' / '+paragraphs.length+' 段…',20+Math.round(i/Math.max(1,paragraphs.length)*62));
+        await new Promise(r=>setTimeout(r,0));
       }
-      const p=paragraphs[i],text=plain[i];
-      const fields=all(p,'fldChar');const isField=fieldDepth>0||fields.length||all(p,'fldSimple').length;
-      for(const f of fields)fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
+      const p=paragraphs[i],text=plain[i], tc=!!ancestor(p,'tc');
+      const descendants=k=>all(p,k).filter(n=>ancestor(n,'p')===p);
+      const fields=descendants('fldChar'),isField=fieldDepth>0||!!fields.length||!!descendants('fldSimple').length;
+      for(const f of fields) fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
+      const notes=all(p,'ins').length||all(p,'del').length||all(p,'moveFrom').length||all(p,'moveTo').length||
+        all(p,'pPrChange').length||all(p,'rPrChange').length||all(p,'commentRangeStart').length||all(p,'commentReference').length||
+        !!ancestor(p,'ins')||!!ancestor(p,'del')||!!ancestor(p,'moveFrom')||!!ancestor(p,'moveTo');
+      const objectParagraph=isField||['drawing','pict','object'].some(k=>all(p,k).length)||all(p,'oMath',M).length||all(p,'oMathPara',M).length||!!ancestor(p,'txbxContent');
+      const info=styleInfo(p,styles);
+      let kind=tc?'table':null;
+      if(text && !kind && i>=coverEnd && !objectParagraph && !notes) [kind,region]=classify(text,info,region);
       const pageBreak=all(p,'br').some(br=>attr(br,'type')==='page');
-      const objectParagraph=isField||['drawing','pict','object','ins','del'].some(k=>all(p,k).length)||all(p,'oMath',M).length||all(p,'oMathPara',M).length||ancestor(p,'txbxContent');
-      if(!text){
-        if(objectParagraph) count(preserved,'图片、公式或域段落');
-        else if(!pageBreak) count(preserved,'空段或纯图片段落');
-        continue;
-      }
-      if(i<coverEnd){
-        count(preserved,'封面或前置信息');
-        continue;
-      }
-      if(objectParagraph){
-        count(preserved,'域、修订、公式或图形段落');
-        continue;
-      }
-      const info=styleInfo(p,styles);let kind;
-      if(ancestor(p,'tc'))kind='table';else [kind,region]=classify(text,info,region);
-      if(kind==='protected'){
-        count(preserved,'目录或封面标题');
-        continue;
-      }
-      if(kind==='body'&&info.numbered){
-        count(preserved,'自动编号列表');
-        continue;
-      }
-      const style=rules.sections[kind];
-      if(!style.enabled){
-        count(preserved,'保留原格式');
-        continue;
-      }
-      formatParagraph(p,style,kind.startsWith('heading'),kind);count(formatted,kind);
+      const preserve=i<coverEnd?'封面或前置信息':notes?'批注或修订段落':objectParagraph?'域、公式或图形段落':
+        !text?(pageBreak?'分页段落':'空段落'):kind==='protected'?'目录或封面标题':kind==='body'&&info.numbered?'自动编号列表':null;
+      visit({p,text,kind,region,index:i+1,preserve,notes:Boolean(notes),isField,tc});
     }
-    for(const sect of all(root,'sectPr')) {
+    return paragraphs.length;
+  }
+
+  async function format(file,inputRules,onProgress=()=>{}) {
+    const rules=window.LunwenRules.validate(inputRules);
+    const document=await openDocument(file,onProgress),{doc,zip,root,bytes}=document;
+    const before=fingerprint(root),formatted={},preserved={},changes={paragraphs:{},page:{}};
+    const count=(obj,key)=>obj[key]=(obj[key]||0)+1;
+    await walkDocument(document,onProgress,'整理',({p,text,kind,preserve})=>{
+      if(preserve){count(preserved,preserve);return;}
+      const style=rules.sections[kind];
+      if(!style?.enabled){count(preserved,'未指定修改的段落');return;}
+      const updated=formatParagraph(p,style);
+      if(!updated.size){count(preserved,'已是目标属性的段落');return;}
+      count(formatted,kind);
+      const scope=changes.paragraphs[kind]??={};
+      for(const field of updated) count(scope,field);
+    });
+    const sections=all(root,'sectPr').filter(n=>n.parentElement===document.body || n.parentElement?.localName==='pPr');
+    for(const sect of sections) {
       if(['top','bottom','left','right'].some(k=>rules.page[k+'_cm']!==null)) {
-        const margins=ensure(sect,'pgMar');for(const k of ['top','bottom','left','right'])if(rules.page[k+'_cm']!==null)set(margins,{[k]:Math.round(rules.page[k+'_cm']*1440/2.54)});
+        const margins=ensure(sect,'pgMar');
+        for(const k of ['top','bottom','left','right']) if(rules.page[k+'_cm']!==null &&
+          setChanged(margins,{[k]:Math.round(rules.page[k+'_cm']*1440/2.54)})) count(changes.page,k+'_cm');
       }
-      if(rules.page.paper==='A4'){const size=ensure(sect,'pgSz'),landscape=attr(size,'orient')==='landscape';set(size,{w:landscape?16838:11906,h:landscape?11906:16838});}
+      if(rules.page.paper==='A4'){
+        const size=ensure(sect,'pgSz'),landscape=attr(size,'orient')==='landscape';
+        if(setChanged(size,{w:landscape?16838:11906,h:landscape?11906:16838})) count(changes.page,'paper');
+      }
     }
     onProgress('正在校验正文结构…',86);
-    const output=new XMLSerializer().serializeToString(doc);
-    if(before!==fingerprint(xml(output).documentElement))throw new Error('正文结构校验未通过，已停止输出，请保留原稿。');
-    zip.file('word/document.xml',output,{createFolders:false});
-    onProgress('正在打包排版文件…',90);
-    let blob;
-    try {
-      blob=await zip.generateAsync({type:'blob',mimeType:MIME,compression:'DEFLATE',compressionOptions:{level:6}},meta=>{
-        onProgress('正在打包排版文件…',90+Math.round((meta.percent||0)*0.1));
-      });
-    } catch(error) {
-      if(memoryError(error))throw new Error('浏览器内存不足，打包失败。请关闭其他标签页、压缩论文图片、拆分文档或更换浏览器后重试。');
-      throw new Error('生成 Word 文件失败，请重试或更换浏览器。');
+    let blob=new Blob([bytes],{type:MIME});
+    if(Object.keys(formatted).length||Object.keys(changes.page).length) {
+      const output=new XMLSerializer().serializeToString(doc);
+      if(before!==fingerprint(xml(output).documentElement))throw new Error('正文结构校验未通过，已停止输出，请保留原稿。');
+      zip.file('word/document.xml',output,{createFolders:false});
+      onProgress('正在打包排版文件…',90);
+      try {
+        blob=await zip.generateAsync({type:'blob',mimeType:MIME,compression:'DEFLATE',compressionOptions:{level:6}},meta=>{
+          onProgress('正在打包排版文件…',90+Math.round((meta.percent||0)*0.1));
+        });
+      } catch(error) {
+        if(memoryError(error))throw new Error('浏览器内存不足，打包失败。请关闭其他标签页、拆分文档或更换 Chrome / Edge 后重试。');
+        throw new Error('生成 Word 文件失败，请重试或更换浏览器。');
+      }
     }
     onProgress('处理完成。',100);
-    return {blob,name:file.name.replace(/\.docx$/i,'')+'_格式整理.docx',original_name:file.name,created_at:Date.now(),expires_at:Date.now()+86400000,report:{content_unchanged:true,formatted,preserved,rules,notes:['正文内容结构校验通过；除 document.xml 外其他文件部件保留。','封面、目录、页眉页脚等前置部件已尽量保留原样，请在 Word 中更新目录页码。','参考文献按 GB/T 7714 设置 2 字符悬挂缩进；请核对学校是否有额外要求。','请检查封面、未使用标题样式的章节及复杂排版。']}};
+    const notes=['正文文本与结构校验通过；除 document.xml 外其他文件部件保留。','封面、目录、分节、复杂域和表格，请在 Word / WPS 中最后复核。'];
+    if(changes.paragraphs.reference?.hanging) notes.push('本次只按指定要求设置悬挂缩进，不校验文献内容是否符合 GB/T 7714。');
+    return {blob,name:file.name.replace(/\.docx$/i,'')+'_格式整理.docx',original_name:file.name,created_at:Date.now(),expires_at:Date.now()+86400000,report:{content_unchanged:true,formatted,preserved,changes,rules,notes}};
   }
-  return {format,MIME};
+
+  const auditLocation=({index,text})=>({index,snippet:text.replace(/\s+/g,' ').slice(0,66)});
+  function citationNumbers(text) {
+    const numbers=new Set();
+    for(const {1:group} of text.normalize('NFKC').matchAll(/\[(\d{1,4}(?:\s*(?:[,，、;；\-–—~～]\s*)\d{1,4})*)\]/g)) {
+      for(const entry of group.split(/[,，、;；]/)) {
+        const [first,last]=entry.trim().split(/\s*[-–—~～]\s*/).map(Number);
+        if(last==null) numbers.add(first);
+        else if(last>=first&&last-first<=50) for(let n=first;n<=last;n++) numbers.add(n);
+      }
+    }
+    return [...numbers].filter(n=>n>0);
+  }
+  async function inspect(file,onProgress=()=>{}) {
+    const document=await openDocument(file,onProgress);
+    let issueTotal=0;
+    const issues=[], numberRefs=new Map(), citations=new Map(), captions=new Map(), flagged=[];
+    const totals={count:0,references:0,fields:0,citations:0,captions:0,annotations:0};
+    const add=(level,title,detail,locations=[])=>{issueTotal++;issues.push({level,title,detail,locations:locations.slice(0,5).map(auditLocation)});};
+    let skipped=0;
+    const touched=(map,key,item)=>{
+      const bucket=map.get(key)||{count:0,items:[]};bucket.count++;
+      if(bucket.items.length<5) bucket.items.push(item);
+      map.set(key,bucket);
+    };
+    totals.count=await walkDocument(document,onProgress,'检查',item=>{
+      const {text,kind,preserve,notes,isField}=item;
+      if(!text&&!notes) return;
+      if(notes) {
+        totals.annotations++;
+        if(flagged.length<5) flagged.push(item);
+      }
+      if(isField) totals.fields++;
+      if(preserve && !['自动编号列表'].includes(preserve)) {skipped++;return;}
+      if(/此处(?:插入|添加|补充)(?:图片|图表|表格|正文|资料)|(?:\bTODO\b|【待补充】|【占位】|待补充[:：])/i.test(text)) {
+        if(issues.length>=70) issueTotal++;
+        else add('review','可能还留有占位文字','请判断这段是否需要在交稿前删除或补齐。',[item]);
+      }
+      if(kind==='reference') {
+        const label=text.normalize('NFKC').match(/^\s*\[(\d{1,4})\]/);
+        if(label) {totals.references++;touched(numberRefs,Number(label[1]),item);}
+        return;
+      }
+      if(kind==='figure_caption'||kind==='table_caption') {
+        const label=captionInfo(text);
+        if(label) {totals.captions++;touched(captions,label.scope+':'+label.id,item);}
+      }
+      if(['body','abstract','table','figure_caption','table_caption'].includes(kind)) for(const n of citationNumbers(text)) {
+        totals.citations++;touched(citations,n,item);
+      }
+    });
+    if(totals.annotations||document.zip.file('word/comments.xml')) {
+      add('review','文档中可能还有批注或修订',totals.annotations?('在正文识别到 '+totals.annotations+' 个相关段落；如果学校要求净稿，请在 Word / WPS 检查。'):'发现批注部件；请在 Word / WPS 确认是否仍有可见批注。',flagged);
+    }
+    if(numberRefs.size) {
+      for(const [n,hit] of citations) if(!numberRefs.has(n)) add('attention','引用 ['+n+'] 未找到同号文献','仅核对可识别的普通文本编号；脚注、自动域和其他引用格式需另查。',hit.items);
+      for(const [n,hit] of numberRefs) if(hit.count>1) add('attention','参考文献 ['+n+'] 编号重复','文末有 '+hit.count+' 条条目使用同一编号，请在 Word 中核对。',hit.items);
+    }
+    for(const [key,hit] of captions) if(hit.count>1) {
+      const [scope,id]=key.split(':');
+      add('review',(scope==='figure_caption'?'图 ':'表 ')+id+' 编号疑似重复','识别到 '+hit.count+' 个同号题注。附录、自动题注和正文说明仍需人工确认。',hit.items);
+    }
+    const coverage=[];
+    if(!numberRefs.size) coverage.push('未识别到带 [数字] 标签的文末条目，本次不判定引文是否缺失。');
+    else if(!citations.size) coverage.push('正文未识别到普通文本的 [数字] 引文，无法核对引用是否齐全。');
+    if(!captions.size) coverage.push('未识别到普通文本图题或表题，本次不判断题注编号。');
+    if(totals.fields) coverage.push('有 '+totals.fields+' 个段落含 Word 域，自动目录、公式、域内引文及题注仍须在 Word / WPS 核对。');
+    if(skipped) coverage.push('有 '+skipped+' 个段落因封面、域、图形、批注等原因未做正文规则核对。');
+    coverage.push('尚不核验学校格式、作者年份制引文、三线表或最终分页；无提示不代表符合提交要求。');
+    const display=issues.sort((a,b)=>Number(b.level==='attention')-Number(a.level==='attention')).slice(0,70);
+    const report={original_name:file.name,totals,issues:display,truncated:issueTotal>display.length,coverage};
+    onProgress('只读检查完成。',100);
+    return report;
+  }
+  return {format,inspect,MIME};
 })();

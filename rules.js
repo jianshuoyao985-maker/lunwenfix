@@ -1,31 +1,62 @@
 /* Browser-only, scope-aware format parser. No document or message leaves the device. */
 "use strict";
 globalThis.LunwenRules = (() => {
-  const labels = {body:'正文',heading1:'一级标题',heading2:'二级标题',heading3:'三级标题',abstract:'摘要正文',reference:'参考文献',caption:'图表题注',keyword:'关键词',table:'表格文字'};
+  const labels = {body:'正文',heading1:'一级标题',heading2:'二级标题',heading3:'三级标题',abstract:'摘要正文',reference:'参考文献',figure_caption:'图题',table_caption:'表题',keyword:'关键词',table:'表格文字'};
   const sizes = {'小初号':36,'初号':42,'小一号':24,'小二号':18,'小三号':15,'小四号':12,'小五号':9,'小六号':6.5,'一号':26,'二号':22,'三号':16,'四号':14,'五号':10.5,'六号':7.5,'七号':5.5,'八号':5,'小初':36,'小一':24,'小二':18,'小三':15,'小四':12,'小五':9,'小六':6.5};
   const sizeKeys = Object.keys(sizes).sort((a,b)=>b.length-a.length);
   const fontPattern = 'Times\\s+New\\s+Roman|Arial|Calibri|Cambria|仿宋_GB2312|楷体_GB2312|方正小标宋(?:简体)?|微软雅黑|思源宋体|思源黑体|华文中宋|宋体|黑体|仿宋|楷体|等线';
   const numberPattern = '(?:\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十半])';
-  const targets = {'一级标题':['heading1'],'章标题':['heading1'],'大标题':['heading1'],'主标题':['heading1'],'二级标题':['heading2'],'三级标题':['heading3'],'各级标题':['heading1','heading2','heading3'],'标题':['heading1','heading2','heading3'],'摘要正文':['abstract'],'中文摘要':['abstract'],'英文摘要':['abstract'],'摘要':['abstract'],'参考文献格式':['reference'],'参考文献':['reference'],'文献':['reference'],'GB/T 7714':['reference'],'GB/T7714':['reference'],'GB7714':['reference'],'图表题注':['caption'],'图题':['caption'],'表题':['caption'],'图注':['caption'],'表注':['caption'],'题注':['caption'],'关键词':['keyword'],'关键字':['keyword'],'表格文字':['table'],'表格':['table'],'正文部分':['body'],'论文正文':['body'],'正文':['body'],'全文':Object.keys(labels),'所有文字':Object.keys(labels),'页面':['page'],'页边距':['page']};
+  const targets = {'一级标题':['heading1'],'章标题':['heading1'],'大标题':['heading1'],'主标题':['heading1'],'二级标题':['heading2'],'三级标题':['heading3'],'各级标题':['heading1','heading2','heading3'],'标题':['heading1','heading2','heading3'],'摘要正文':['abstract'],'中文摘要':['abstract'],'英文摘要':['abstract'],'摘要':['abstract'],'参考文献格式':['reference'],'参考文献':['reference'],'文献':['reference'],'GB/T 7714':['reference'],'GB/T7714':['reference'],'GB7714':['reference'],'图表题注':['figure_caption','table_caption'],'图题':['figure_caption'],'表题':['table_caption'],'图注':['figure_caption'],'表注':['table_caption'],'题注':['figure_caption','table_caption'],'关键词':['keyword'],'关键字':['keyword'],'表格文字':['table'],'表格':['table'],'正文部分':['body'],'论文正文':['body'],'正文':['body'],'全文':Object.keys(labels),'所有文字':Object.keys(labels),'页面':['page'],'页边距':['page']};
   for (const term of ['摘要标题','参考文献标题','论文题目','小标题','页眉','页脚','页码','目录','封面','公式']) targets[term] = ['unsupported'];
   const targetKeys = Object.keys(targets).sort((a,b)=>b.length-a.length);
   const copy = value => JSON.parse(JSON.stringify(value));
+  const formatFields={font:'中文字体',latin_font:'西文字体',size:'字号',align:'对齐',bold:'加粗',line:'行距',first_line:'首行缩进',space_before:'段前间距',space_after:'段后间距',hanging:'悬挂缩进'};
+  const pageFields={paper:'纸张尺寸',top_cm:'上边距',bottom_cm:'下边距',left_cm:'左边距',right_cm:'右边距'};
+  function fullFields(scope) {
+    return Object.keys(formatFields).filter(k => scope==='reference' ? k!=='first_line' : k!=='hanging');
+  }
+  function setFields(style, fields) {
+    style.fields=[...new Set(fields)];
+    style.enabled=style.fields.length>0;
+  }
   function defaults() {
     const base = {font:'宋体',latin_font:'Times New Roman',size:12,align:'both',bold:null,line:{mode:'multiple',value:1.5},first_line:2,space_before:0,space_after:0,enabled:true};
     const sections = Object.fromEntries(Object.keys(labels).map(k => [k,copy(base)]));
     for (let n=1;n<=3;n++) Object.assign(sections['heading'+n],{font:'黑体',size:[16,14,12][n-1],bold:true,align:n===1?'center':'left',first_line:0,space_before:n===1?12:6,space_after:6});
-    for (const k of ['reference','caption','table']) Object.assign(sections[k],{size:10.5,first_line:0,line:{mode:'multiple',value:1}});
-    sections.reference.align='left'; sections.caption.align='center';
+    for (const k of ['reference','figure_caption','table_caption','table']) Object.assign(sections[k],{size:10.5,first_line:0,line:{mode:'multiple',value:1}});
+    sections.reference.align='left'; sections.figure_caption.align=sections.table_caption.align='center';
     Object.assign(sections.table,{enabled:false,align:'left'}); Object.assign(sections.keyword,{first_line:0,align:'left'});
+    for (const [scope,style] of Object.entries(sections)) setFields(style, style.enabled?fullFields(scope):[]);
     return {sections,page:{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17}};
+  }
+  function preserve() {
+    const rules=defaults();
+    for (const style of Object.values(rules.sections)) setFields(style,[]);
+    for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) rules.page[k]=null;
+    return rules;
   }
   function validate(value) {
     const template = defaults();
     const sameKeys = (a,b) => a && typeof a==='object' && !Array.isArray(a) && Object.keys(a).sort().join('|')===Object.keys(b).sort().join('|');
     const bound = (n,lo,hi,label) => {if (typeof n!=='number' || !Number.isFinite(n) || n<lo || n>hi) throw new Error(label+'应在 '+lo+'–'+hi+' 之间。');};
-    if (!sameKeys(value,template) || !sameKeys(value.sections,labels) || !sameKeys(value.page,template.page)) throw new Error('格式配置无效，请恢复默认格式后重试。');
-    for (const style of Object.values(value.sections)) {
-      if (!sameKeys(style,template.sections.body)) throw new Error('段落配置无效。');
+    const legacyLabels={...labels,caption:'图表题注'};
+    delete legacyLabels.figure_caption;delete legacyLabels.table_caption;
+    if (!sameKeys(value,template) || !sameKeys(value.page,template.page)) throw new Error('格式配置无效，请恢复保留原格式后重试。');
+    const legacy=sameKeys(value.sections,legacyLabels);
+    if (!legacy && !sameKeys(value.sections,labels)) throw new Error('文档范围无效。');
+    value=copy(value);
+    if (legacy) {
+      value.sections.figure_caption=copy(value.sections.caption);
+      value.sections.table_caption=copy(value.sections.caption);
+      delete value.sections.caption;
+    }
+    const legacyStyle={...template.sections.body};
+    delete legacyStyle.fields;
+    for (const [scope,style] of Object.entries(value.sections)) {
+      if (legacy && sameKeys(style,legacyStyle) && typeof style.enabled==='boolean') setFields(style,style.enabled?fullFields(scope):[]);
+      if (!sameKeys(style,template.sections.body) || !Array.isArray(style.fields) || style.fields.length>Object.keys(formatFields).length
+        || new Set(style.fields).size!==style.fields.length || style.fields.some(k=>!Object.hasOwn(formatFields,k)||(k==='hanging'&&scope!=='reference'))
+        || style.enabled!==(style.fields.length>0)) throw new Error('段落配置无效。');
       for (const k of ['font','latin_font']) if (typeof style[k]!=='string' || !style[k].length || style[k].length>64 || /[<>\x00-\x1f]/.test(style[k])) throw new Error('字体名称无效。');
       for (const [k,lo,hi,label] of [['size',5,72,'字号'],['first_line',0,10,'首行缩进'],['space_before',0,100,'段前间距'],['space_after',0,100,'段后间距']]) bound(style[k],lo,hi,label);
       if (!['left','center','right','both'].includes(style.align) || ![true,false,null].includes(style.bold) || typeof style.enabled!=='boolean') throw new Error('段落格式无效。');
@@ -34,7 +65,18 @@ globalThis.LunwenRules = (() => {
     }
     if (!['keep','A4'].includes(value.page.paper)) throw new Error('纸张配置无效。');
     for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) if (value.page[k]!==null) bound(value.page[k],0.5,6,'页边距');
-    return copy(value);
+    return value;
+  }
+  // The optional, separately hosted legacy backend cannot do property-level edits or split captions.
+  function legacyForCloud(value) {
+    const rules=validate(value);
+    const sameFields=(a,b)=>a.length===b.length && a.every(k=>b.includes(k));
+    for(const [scope,style] of Object.entries(rules.sections)) if(style.enabled&&!sameFields(style.fields,fullFields(scope))) return null;
+    const withoutFields=({fields,...style})=>style;
+    if(JSON.stringify(withoutFields(rules.sections.figure_caption))!==JSON.stringify(withoutFields(rules.sections.table_caption))) return null;
+    const sections=Object.fromEntries(Object.entries(rules.sections).map(([scope,style])=>[scope,withoutFields(style)]));
+    sections.caption=sections.figure_caption;delete sections.figure_caption;delete sections.table_caption;
+    return {sections,page:rules.page};
   }
   const number = value => Number(({零:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10,半:0.5})[value] ?? value);
 
@@ -104,29 +146,48 @@ globalThis.LunwenRules = (() => {
     return patch;
   }
   function pageProperties(text) {
-    const patch={}; let m;
-    if (/A4/i.test(text)) patch.paper='A4';
-    if (/(?:页边距|页面).*保持(?:原样|不变)/.test(text)) return {paper:'keep',top_cm:null,bottom_cm:null,left_cm:null,right_cm:null};
-    const unit='(\\d+(?:\\.\\d+)?)\\s*(厘米|公分|cm|毫米|mm|英寸|inch)';
-    const cm = m => Number(m[1])*(/^(毫米|mm)$/i.test(m[2])?0.1:/^(英寸|inch)$/i.test(m[2])?2.54:1);
-    if ((m=text.match(new RegExp('(?:页边距|四周|四边|边距)(?:全部|统一|都|均|为|是|设为|改为|改成|[:\\s])*'+unit,'i')))) for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) patch[k]=cm(m);
-    for (const [word,keys] of [['上下',['top_cm','bottom_cm']],['左右',['left_cm','right_cm']],['上',['top_cm']],['下',['bottom_cm']],['左',['left_cm']],['右',['right_cm']]]) {
-      if ((m=text.match(new RegExp(word+'(?:侧|边距|边)?(?:各|分别|都是|均为|为|是|改为|改成|设为|[:\\s])*'+unit,'i')))) for (const k of keys) patch[k]=cm(m);
+    const patch={};
+    if (/(?:^|[\s,;。:：]|纸张|页面)A4(?:[\s,;。]|纸|$)/i.test(text)) patch.paper='A4';
+    if (/(?:页边距|页面)\s*(?:均|全部)?\s*(?:保持(?:原样|不变)|保留原(?:有)?格式)/.test(text)) {
+      const keep={top_cm:null,bottom_cm:null,left_cm:null,right_cm:null};
+      if(/页面\s*(?:均|全部)?\s*(?:保持|保留)/.test(text)) keep.paper='keep';
+      return keep;
+    }
+    const dimensions={
+      四周:['top_cm','bottom_cm','left_cm','right_cm'],四边:['top_cm','bottom_cm','left_cm','right_cm'],页边距:['top_cm','bottom_cm','left_cm','right_cm'],边距:['top_cm','bottom_cm','left_cm','right_cm'],
+      上下:['top_cm','bottom_cm'],左右:['left_cm','right_cm'],上:['top_cm'],下:['bottom_cm'],左:['left_cm'],右:['right_cm']
+    };
+    const sideJoin='\\s*(?:[、,\\/]|和|与|及)?\\s*';
+    const side='上'+sideJoin+'下|左'+sideJoin+'右|上下|左右|四周|四边|页边距|边距|上|下|左|右';
+    const marginRe=new RegExp('(?:^|[\\s,;。:、]|边距)('+side+')(?:侧|边距|边)?\\s*(?:(?:各|分别|全部|统一|均|都|为|是|设为|改为|改成|[:：])\\s*)*(\\d+(?:\\.\\d+)?)\\s*(厘米|公分|cm|毫米|mm|英寸|inch)','gi');
+    for(const [,raw,n,unit] of text.matchAll(marginRe)) {
+      const key=raw.replace(/[\s、,\/和与及]/g,'');
+      const cm=Number((Number(n)*(/^(毫米|mm)$/i.test(unit)?0.1:/^(英寸|inch)$/i.test(unit)?2.54:1)).toFixed(4));
+      for(const k of dimensions[key]) patch[k]=cm;
     }
     return patch;
   }
-  function describe(s, scope) {
-    if (!s.enabled) return '保留原格式';
-    const line=s.line.mode==='multiple'?s.line.value+' 倍行距':(s.line.mode==='exact'?'固定':'最小')+' '+s.line.value+' 磅';
-    const hanging = scope==='reference' ? '，悬挂缩进 2 字符（GB/T 7714）' : '';
-    return s.font+' / 西文 '+s.latin_font+'，'+s.size+' 磅，'+line+'，'+({left:'左对齐',center:'居中',right:'右对齐',both:'两端对齐'})[s.align]+'，首行 '+s.first_line+' 字'+hanging+'，段前 '+s.space_before+' / 段后 '+s.space_after+' 磅'+(s.bold===null?'':s.bold?'，加粗':'，不加粗');
+  function fieldValue(style,key) {
+    const value=style[key];
+    if(key==='line') return value.mode==='multiple'?value.value+' 倍':(value.mode==='exact'?'固定 ':'最小 ')+value.value+' 磅';
+    if(key==='size'||key==='space_before'||key==='space_after') return value+' 磅';
+    if(key==='align') return ({left:'左对齐',center:'居中',right:'右对齐',both:'两端对齐'})[value];
+    if(key==='bold') return value===null?'保留':value?'加粗':'不加粗';
+    if(key==='first_line') return value+' 字符';
+    if(key==='hanging') return '2 字符';
+    return value;
+  }
+  function describe(s) {
+    const fields=s.fields.filter(k=>!(k==='bold'&&s.bold===null));
+    if (!fields.length) return '保留原格式';
+    return fields.map(k=>formatFields[k]+'：'+fieldValue(s,k)).join(' · ');
   }
   function summary(rules) {
     const rows=Object.entries(labels).map(([scope,label])=>({scope,label,value:describe(rules.sections[scope],scope)}));
     rows.push({scope:'page',label:'页面',value:(rules.page.paper==='keep'?'保留纸张尺寸':'A4')+'；'+[['top_cm','上'],['bottom_cm','下'],['left_cm','左'],['right_cm','右']].map(([k,l])=>l+(rules.page[k]===null?'保留':' '+rules.page[k]+' cm')).join(' / ')});
     return rows;
   }
-  function parse(message,rules=defaults(),context=['body']) {
+  function parse(message,rules=preserve(),context=['body']) {
     if (typeof message!=='string' || !message.trim() || message.length>6000) throw new Error('请填写 1–6000 字的格式要求。');
     let result=validate(rules),scopes=Array.isArray(context)&&context.length&&context.every(k=>labels[k])?context.slice():['body'];
     const text=message.normalize('NFKC')
@@ -134,20 +195,35 @@ globalThis.LunwenRules = (() => {
       .replace(/一、二、三级标题|一二三级标题/g,'各级标题')
       .replace(/([一二三])级(?=[和与及、][一二三]级标题)/g,'$1级标题')
       .replace(/([一二三])(?=[、和与及][一二三]级标题)/g,'$1级标题'),warnings=[],touched=new Set(),notes=[];
+    const only=/^\s*(?:请|麻烦)?\s*(?:只|仅)\s*(?:需|要)?(?:把|将|对|调整|更改|修改|改)/.test(text);
+    const preserveOthers=/(?:其他|其它|其余)(?:格式|样式|部分)?(?:全(?:部)?|一律)?(?:保持原样|保留原格式|不要改动|保持不变)/.test(text.replace(/\s+/g,''));
+    if(only||preserveOthers) result=preserve();
     const pagePatch=pageProperties(text);
     if (Object.keys(pagePatch).length) {Object.assign(result.page,pagePatch);touched.add('page');}
     if (!/它|这个|刚才|上面|再|改成|改为/.test(text)) scopes=['body'];
     let pending=[],pendingClause=-1;
+    let captionPair=new Set();
+    const apply=(scope,props)=>{
+      const style=result.sections[scope];
+      if(props.enabled===false) {setFields(style,[]);touched.add(scope);return;}
+      const fields=Object.keys(props).filter(k=>k!=='enabled');
+      for(const k of fields) if(k!=='hanging') style[k]=copy(props[k]);
+      setFields(style,[...style.fields.filter(k=>!((fields.includes('hanging')&&k==='first_line')||(fields.includes('first_line')&&k==='hanging'))),...fields]);
+      touched.add(scope);
+    };
     const targetRe=new RegExp(targetKeys.join('|'),'g');
     const propertiesFor=(value,size)=>properties(value,size||12,(result.sections[scopes[0]]||result.sections.body).line);
     [...text.split(/[,;。\n]+/).entries()].forEach(([clauseIndex,rawClause])=>{
       const clause=rawClause.trim();
-      if (!clause || /^\s*(?:其他|其它|其余).*(?:不变|原样|不动)\s*$/.test(clause)) return;
+      if (!clause || /^\s*(?:其他|其它|其余).*(?:不变|原样|不动|不改|原格式)\s*$/.test(clause)) return;
+      if (/^(?:中文|英文)?摘要(?:字数)?\s*(?:不超过|不多于|不少于|至少|最多|限定|限)|^(?:关键词|关键字)\s*\d+(?:\s*(?:至|到|[-–—~])\s*\d+)?\s*个|引用.*(?:一致|对应)/.test(clause)) {
+        warnings.push('「'+clause+'」不是排版指令，未自动修改。可先做交稿检查，再按学校要求人工核对。');return;
+      }
       const baseSize=()=>(result.sections[scopes[0]]||result.sections.body).size;
       const gb=/GB\s*\/?\s*T\s*7714|GB\s*7714|国标\s*7714/i.test(clause);
       if (gb) {
-        scopes=['reference'];touched.add('reference');result.sections.reference.enabled=true;
-        notes.push('参考文献已按 GB/T 7714 使用 2 字符悬挂缩进。');
+        scopes=['reference'];apply('reference',{hanging:true});
+        notes.push('参考文献已选择两字符悬挂缩进；这不等于文献内容符合 GB/T 7714。');
         const hang=clause.match(/悬挂缩进\s*([0-9零一二两三四五六七八九十]+)\s*(?:个)?(?:字符|字|格)?/);
         if (hang && number(hang[1])!==2) warnings.push('本工具按 GB/T 7714 固定使用 2 字符悬挂缩进，已忽略“'+hang[1]+' 字符”的写法。');
       }
@@ -158,7 +234,7 @@ globalThis.LunwenRules = (() => {
         if (!first.some(k=>pending.includes(k))) pending=[];
       }
       const segments=[];
-      if (!matches.length) segments.push([null,clause]);
+      if (!matches.length) segments.push([/^\s*(?:均|都|两者|两项)/.test(clause)&&captionPair.size>1?[...captionPair]:null,clause]);
       else {
         const first=matches[0],before=clause.slice(0,first.index),afterFirst=clause.slice(first.index+first[0].length,matches[1]?.index??clause.length);
         const beforeProps=before && Object.keys(propertiesFor(before,baseSize())).length;
@@ -174,14 +250,22 @@ globalThis.LunwenRules = (() => {
       }
       let clauseProps=null;
       for (const [target,content] of segments) {
-        if (target) scopes=target.slice();
+        if (target) {
+          scopes=target.slice();
+          if(scopes.every(k=>['figure_caption','table_caption'].includes(k))) scopes.forEach(k=>captionPair.add(k));
+          else captionPair.clear();
+        }
+        if(scopes.some(k=>['figure_caption','table_caption'].includes(k))&&/(?:在|置于|放(?:在|到)|位置)\s*(?:图|表)(?:片|格)?\s*(?:上|下)/.test(content)) {
+          warnings.push('「'+clause+'」的题注位置需在 Word 中核对，本工具不移动题注。');
+          if(!Object.keys(propertiesFor(content,baseSize())).length) continue;
+        }
         if (scopes[0]==='unsupported') {pending=[];warnings.push('暂未自动处理「'+clause+'」。页眉、页码、目录、封面及公式布局请在 Word 中核对。');continue;}
         if (scopes[0]==='page') {pending=[];if (!Object.keys(pagePatch).length) warnings.push('没有识别页面数值，可写“页边距上下 2.5 cm、左右 3 cm”。');continue;}
         const hanging=/悬挂缩进/.test(content);
         const props=propertiesFor(content,baseSize());
         if (!Object.keys(props).length) {
           if (hanging) {
-            if (scopes[0]==='reference') {touched.add('reference');result.sections.reference.enabled=true;notes.push('参考文献已设置 2 字符悬挂缩进。');}
+            if (scopes[0]==='reference') {apply('reference',{hanging:true});notes.push('参考文献已选择 2 字符悬挂缩进。');}
             else warnings.push('悬挂缩进目前仅用于参考文献，请说明“参考文献悬挂缩进 2 字符”。');
             continue;
           }
@@ -190,21 +274,25 @@ globalThis.LunwenRules = (() => {
           continue;
         }
         const active=[...new Set([...pending,...scopes])];pending=[];
-        for (const scope of active) {Object.assign(result.sections[scope],copy(props));touched.add(scope);}
+        for (const scope of active) {
+          const action={...props};
+          if(hanging && scope==='reference') {action.hanging=true;delete action.first_line;}
+          apply(scope,action);
+        }
         scopes=active;clauseProps=props;
         if (/三线表|斜体|颜色|红色|蓝色|下划线|分栏|横向|分页|大一点|小一点/i.test(content)) warnings.push('「'+clause+'」中仅应用已列出的格式；三线表、颜色、分页等要求尚需人工处理。');
       }
       // “楷体四号一级标题与二级标题”：把语序颠倒的属性同样应用到并列的尾随目标
       if (pending.length && pendingClause===clauseIndex && clauseProps) {
-        for (const scope of new Set(pending)) {Object.assign(result.sections[scope],copy(clauseProps));touched.add(scope);}
+        for (const scope of new Set(pending)) apply(scope,clauseProps);
         pending=[];
       }
     });
     result=validate(result);
     const rows=summary(result),changes=rows.filter(row=>touched.has(row.scope));
     const noteText=[...new Set(notes)].join(' ');
-    return {rules:result,summary:rows,context:scopes.every(k=>labels[k])?scopes:['body'],changes,warnings:[...new Set(warnings)],engine:'local',reply:(changes.length?'已更新以下格式。可以继续补充，没提到的设置沿用当前值。':'这句话暂时没有生成明确的格式修改。')+(noteText?' '+noteText:(changes.length?'':' 可以说“正文宋体小四，1.5 倍行距”。'))};
+    return {rules:result,summary:rows,context:scopes.every(k=>labels[k])?scopes:['body'],changes,warnings:[...new Set(warnings)],engine:'local',reply:(changes.length?'已更新处理清单。未列入清单的属性在生成时保持原格式。':'这句话暂时没有生成明确的格式修改。')+(noteText?' '+noteText:(changes.length?'':' 可以说“正文宋体小四，1.5 倍行距”。'))};
   }
-  return {defaults,validate,parse,summary,labels};
+  return {defaults,preserve,validate,legacyForCloud,parse,summary,labels,formatFields,pageFields,fieldValue,fullFields,setFields};
 })();
 if (typeof module!=='undefined') module.exports=globalThis.LunwenRules;

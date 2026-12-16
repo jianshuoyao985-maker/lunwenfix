@@ -55,6 +55,7 @@
     }
   }
   if (start) start.addEventListener('click', showApp);
+  if ($('previewCheck')) $('previewCheck').addEventListener('click', showApp);
   // 首次访问 / 刷新始终回到启动页，并回到顶部，避免浏览器恢复上次滚动位置。
   if (launch && app) {
     window.scrollTo(0, 0);
@@ -88,7 +89,7 @@
       window.addEventListener('pageshow', requestDock);
     }
     const buttons = Array.from(mobileTabs.querySelectorAll('[data-mobile-target]'));
-    const mobileRun = $('mobileRun'), run = $('run');
+    const mobileRun = $('mobileRun'), run = $('checkOnly');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const setActive = targetId => {
       buttons.forEach(button => {
@@ -104,11 +105,11 @@
       if (target.hidden) {
         if (targetId === 'result') {
           setActive('formatPanel');
-          const anchor = $('run') || $('formatPanel');
+          const anchor = $('checkOnly') || $('formatPanel');
           if (anchor) anchor.scrollIntoView({behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center'});
           const status = $('status');
           if (status) {
-            status.textContent = '还没有生成结果，请先确认格式并点击“生成排版文件”。';
+            status.textContent = '还没有结果，请先选择论文，再做交稿检查或生成排版副本。';
             status.classList.remove('error');
           }
         }
@@ -126,9 +127,9 @@
     if (mobileRun && run) {
       const syncRun = () => {
         mobileRun.disabled = run.disabled;
-        const busy = /正在整理/.test(run.textContent);
+        const busy = /正在检查/.test(run.textContent);
         const label = mobileRun.querySelector('.mobile-tab-label');
-        if (label) label.textContent = busy ? '处理中' : '生成';
+        if (label) label.textContent = busy ? '检查中' : '检查';
         mobileRun.classList.toggle('is-active', busy);
       };
       new MutationObserver(syncRun).observe(run, {attributes:true, childList:true, subtree:true, characterData:true});

@@ -98,20 +98,21 @@ window.LunwenSample = (() => {
     '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1797" w:bottom="1440" w:left="1797" w:header="851" w:footer="992" w:gutter="0"/><w:cols w:space="425"/><w:docGrid w:linePitch="312"/></w:sectPr>'
   ].join('');
 
+  const demoProblems = [P('对照实验中使用的协作学习框架见文献[2, 9]。'),P('图 1 参与度变化趋势'),P('图 1 问卷回收情况'),P('表 1 小组讨论次数'),P('此处插入图表：还需补充具体数据。')].join('');
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}</w:body></w:document>`;
 
-  async function create() {
+  async function create({audit=false}={}) {
     if (!window.JSZip) throw new Error('示例文档组件未加载，请刷新页面后重试。');
     const zip = new JSZip();
     zip.file('[Content_Types].xml', contentTypes);
     zip.file('_rels/.rels', rels);
     zip.file('docProps/core.xml', core);
-    zip.file('word/document.xml', documentXml);
+    zip.file('word/document.xml', audit ? documentXml.replace(P('参考文献', 'Heading1'), demoProblems+P('参考文献', 'Heading1')) : documentXml);
     zip.file('word/styles.xml', styles);
     zip.file('word/_rels/document.xml.rels', documentRels);
     const blob = await zip.generateAsync({type: 'blob', mimeType: MIME, compression: 'DEFLATE', compressionOptions: {level: 6}});
-    return new File([blob], '示例论文_本科毕业论文格式示范.docx', {type: MIME, lastModified: Date.now()});
+    return new File([blob], audit ? '示例论文_内含交稿问题.docx' : '示例论文_本科毕业论文格式示范.docx', {type: MIME, lastModified: Date.now()});
   }
 
   return {create};
