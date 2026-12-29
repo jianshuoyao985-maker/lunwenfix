@@ -70,23 +70,42 @@
     if (!options.some(([value]) => value === current)) select.append(new Option('当前：' + current, current));
     select.value = current;
   }
-  function pushHistory() {history.push({rules:JSON.parse(JSON.stringify(rules)),rows,context,conversation:conversation.slice()});}
+  const engine = window.LunwenRules;
+  function pushHistory() {
+    history.push({rules,rows,context,conversation:conversation.slice()});
+    rules=engine.validate(rules);
+  }
+  $('formatMode').addEventListener('change', event => {
+    pushHistory();
+    rules.mode=event.target.value;
+    paintRules();saveChat();controls();
+  });
   function commitRuleChange(scope, focusField = 'preset') {
     try {rules = window.LunwenRules.validate(rules);}
     catch (error) {status(error.message, true); return;}
     rows = window.LunwenRules.summary(rules);
     paintRules([scope]); saveChat(); controls();
     const select = $('ruleSummary').querySelector('select[data-scope="' + scope + '"][data-field="' + focusField + '"]');
-    if (select) select.focus();
+    if (select) {
+      const details=select.closest('details');
+      if (details) details.open=true;
+      select.focus();
+    }
   }
   function applyPreset(scope, id) {
     if (id === 'custom') return;
     pushHistory();
-    if (id === 'keep') rules.sections[scope].enabled = false;
+    if (id === 'keep') {
+      rules.sections[scope].enabled=false;
+      engine.selectFields(rules,scope,{enabled:false});
+    }
     else {
       const preset = (PARAGRAPH_PRESETS[scope] || []).find(item => item.id === id);
       if (!preset) return;
-      Object.assign(rules.sections[scope], preset.style, {enabled:true});
+      const patch={...preset.style,enabled:true};
+      if (scope==='reference') {delete patch.first_line;patch.hanging=2;}
+      Object.assign(rules.sections[scope],patch);
+      engine.selectFields(rules,scope,patch);
     }
     commitRuleChange(scope);
   }
@@ -101,6 +120,8 @@
       const preset = MARGIN_PRESETS.find(item => item.id === raw);
       if (preset && preset.value) ['top_cm','bottom_cm','left_cm','right_cm'].forEach((key, i) => rules.page[key] = preset.value[i]);
     }
+    const keys=field==='paper'?['paper']:['top_cm','bottom_cm','left_cm','right_cm'];
+    engine.selectFields(rules,'page',Object.fromEntries(keys.map(k=>[k,rules.page[k]])));
     commitRuleChange('page', field);
   }
 
@@ -129,6 +150,8 @@
   function controls() {
     const cloud = cloudMode();
     $('run').disabled = !file || !rules || busy || chatting || (cloud && !backendReady);
+    $('formatMode').disabled = !rules || busy || chatting;
+    document.querySelectorAll('#ruleSummary select').forEach(n=>n.disabled=busy||chatting);
     $('send').disabled = !rules || busy || chatting;
     $('message').disabled = busy || chatting;
     $('file').disabled = busy;
@@ -191,8 +214,20 @@
   }
   function paintRules(changed = []) {
     $('ruleSummary').replaceChildren();
+    const selected=rules.mode==='selected';
+    $('formatMode').hidden=backendReady;
+    for (const input of $('formatMode').elements) input.checked=input.value===rules.mode;
+    const warnings=conversation.at(-1)?.warnings||[];
+    $('ruleWarnings').hidden=!warnings.length;
+    $('ruleWarnings').replaceChildren(...warnings.map(w=>el('p',w)));
     const main = el('dl'), more = el('details'), extra = el('dl');
-    more.append(el('summary', '查看摘要、题注等其余格式'));
+    const count=rows.filter(r=>r.active).length;
+    more.append(el('summary', '查看其他格式与预设'));
+    if (file && !busy) {
+      if (warnings.length) status('有要求未能完整识别，请核对上方提示。',true);
+      else if (count) status('已选择论文，核对设置后即可生成。');
+      else status('请发送排版要求、选择预设或切换到全篇统一排版。');
+    }
     const field = (label, select) => {
       const wrap = el('label', null, 'rule-field');
       wrap.append(el('span', label, 'rule-field-label'), select);
@@ -210,23 +245,30 @@
     };
     const paragraphEditor = row => {
       const style = rules.sections[row.scope];
-      const current = presetIdFor(row.scope, style);
+      const patch=engine.effective(rules,row.scope);
+      let current = row.active?presetIdFor(row.scope,style):'keep';
+      const preset=PARAGRAPH_PRESETS[row.scope].find(item=>item.id===current);
+      if (preset && (Object.keys(preset.style).some(k=>preset.style[k]!==null && !(k in patch) && !(row.scope==='reference' && k==='first_line'))
+        || (row.scope==='reference' && patch.hanging!==2))) current='custom';
       const options = (PARAGRAPH_PRESETS[row.scope] || []).map(preset => [preset.id, preset.label]);
-      if (current === 'custom') options.unshift(['custom', '当前自定义格式（保持）']);
+      if (current === 'custom') options.unshift(['custom', '按输入要求设置']);
       options.push(['keep', '保留原格式']);
       const select = makeSelect(options, current, row.label + '格式预设', row.scope, 'preset', value => applyPreset(row.scope, value));
       const editor = el('div', null, 'rule-editor');
-      editor.append(field('格式预设', select), el('p', row.value, 'rule-current'));
+      editor.append(field('格式预设', select));
+      if (row.active) editor.append(el('p', row.value, 'rule-current'));
       return editor;
     };
     const pageEditor = row => {
-      const paper = makeSelect([['keep', '保留纸张尺寸'], ['A4', 'A4']], rules.page.paper, '页面纸张', 'page', 'paper', value => applyPage('paper', value));
-      const marginId = marginPresetId(rules.page);
+      const page={paper:'keep',top_cm:null,bottom_cm:null,left_cm:null,right_cm:null,...engine.effective(rules,'page')};
+      const paper = makeSelect([['keep', '保留纸张尺寸'], ['A4', 'A4']], page.paper, '页面纸张', 'page', 'paper', value => applyPage('paper', value));
+      const marginId = marginPresetId(page);
       const marginOptions = MARGIN_PRESETS.map(preset => [preset.id, preset.label]);
-      if (marginId === 'custom') marginOptions.unshift(['custom', '当前自定义页边距（保持）']);
+      if (marginId === 'custom') marginOptions.unshift(['custom', '按输入要求设置']);
       const margin = makeSelect(marginOptions, marginId, '页面页边距', 'page', 'margin', value => applyPage('margin', value));
       const editor = el('div', null, 'rule-editor rule-editor-page');
-      editor.append(field('纸张', paper), field('页边距', margin), el('p', row.value, 'rule-current'));
+      editor.append(field('纸张', paper), field('页边距', margin));
+      if (row.active) editor.append(el('p', row.value, 'rule-current'));
       return editor;
     };
     for (const row of rows) {
@@ -236,10 +278,14 @@
       else if (PARAGRAPH_PRESETS[row.scope]) dd.append(paragraphEditor(row));
       else dd.textContent = row.value;
       item.append(el('dt', row.label), dd);
-      (['body','heading1','heading2','reference','page'].includes(row.scope) ? main : extra).append(item);
+      const visible=selected && count ? row.active : ['body','heading1','heading2','reference','page'].includes(row.scope);
+      (visible || changed.includes(row.scope) ? main : extra).append(item);
     }
-    more.append(extra); $('ruleSummary').append(main, more);
-    $('summaryNote').textContent = history.length || (defaultsData && JSON.stringify(rules)!==JSON.stringify(defaultsData.rules)) ? '已按描述更新 · 未提及的项目沿用当前值' : '未指定的项目使用下方默认值';
+    $('ruleSummary').append(main);
+    if (extra.children.length) {more.append(extra); $('ruleSummary').append(more);}
+    $('summaryNote').textContent = selected
+      ? (count?'已指定 '+count+' 类格式，其他属性保留原样。':'请发送要求或选择预设。未指定的格式保留原样。')
+      : '未指定的项目使用整套默认格式，包括页边距。';
   }
   async function sendMessage() {
     const text = $('message').value.trim();
@@ -256,12 +302,12 @@
         data = window.LunwenRules.parse(text, rules, context);
       }
       history.push(snapshot);
-      rules = data.rules; rows = data.summary; context = data.context;
+      rules = engine.validate(data.rules); rows = engine.summary(rules); context = data.context;
       conversation.push({role:'user', text}, {role:'assistant', text:data.reply, changes:data.changes, warnings:data.warnings});
       message('assistant', data.reply, data.changes, data.warnings);
       paintRules((data.changes || []).map(x => x.scope)); saveChat(); $('message').value = '';
       $('engine').textContent = data.engine === 'ai' ? '智能理解' : '常用格式识别';
-      return true;
+      return !data.warnings?.length;
     } catch (error) {message('assistant', friendlyError(error) + ' 你的描述仍保留在输入框，可再次发送。'); return false;}
     finally {chatting = false; controls(); $('sendLabel').textContent = '发送要求';}
   }
@@ -274,8 +320,8 @@
   });
   $('reset').addEventListener('click', () => {
     history.push({rules, rows, context, conversation:conversation.slice()});
-    rules = defaultsData.rules; rows = defaultsData.summary; context = ['body'];
-    conversation.push({role:'assistant', text:'已恢复默认格式。可以重新描述要求，或点击撤回恢复刚才的设置。'});
+    rules = engine.validate(defaultsData.rules); rows = engine.summary(rules); context = ['body'];
+    conversation.push({role:'assistant', text:'已重置排版要求。可以重新描述要求，或点击撤回恢复刚才的设置。'});
     paintChat(); paintRules(); controls(); saveChat();
   });
   function rejectFile(text) {
@@ -313,7 +359,7 @@
     } else {
       hint.hidden = true;
     }
-    status(options.sample ? '示例文档已加载。可以点击快捷话术或输入排版要求，再生成并下载。' : '已选择论文。可继续描述要求，或按当前格式生成。');
+    status(options.sample ? '示例文档已加载。可以点击快捷话术或输入排版要求，再生成并下载。' : '已选择论文。请描述要求或选择排版预设。');
     controls();
   }
   $('file').addEventListener('change', () => chooseFile($('file').files[0]));
@@ -378,7 +424,18 @@
   }
   $('run').addEventListener('click', async () => {
     if (!file || busy || chatting) return;
-    if ($('message').value.trim() && !(await sendMessage())) return;
+    if ($('message').value.trim() && !(await sendMessage())) {
+      if (!$('message').value.trim()) {
+        status('有要求未能完整识别。请检查提示，确认后再次点击生成。',true);
+        $('ruleWarnings').scrollIntoView({block:'center'});
+      }
+      return;
+    }
+    if (!backendReady && !rows.some(row=>row.active)) {
+      status('还没有指定要修改的格式。请先发送要求、选择预设或切换到全篇统一排版。',true);
+      $('formatMode').scrollIntoView({block:'center'});
+      return;
+    }
     busy = true; controls(); $('progress').hidden = false; $('runLabel').textContent = '正在整理…';
     // 浏览器卡顿兜底：处理超过 15 秒仍无结果时给出可操作提示（不打断处理）。
     const slowTimer = window.setTimeout(() => {
@@ -454,7 +511,7 @@
       try {
         rules=window.LunwenRules.validate(saved.rules);rows=window.LunwenRules.summary(rules);
         context=Array.isArray(saved.context)?saved.context:['body'];
-        history=saved.history.filter(h=>{try{window.LunwenRules.validate(h.rules);return Array.isArray(h.rows)&&Array.isArray(h.context)&&Array.isArray(h.conversation);}catch(_){return false;}}).slice(-12);
+        history=saved.history.filter(h=>{try{h.rules=engine.validate(h.rules);h.rows=engine.summary(h.rules);return Array.isArray(h.rows)&&Array.isArray(h.context)&&Array.isArray(h.conversation);}catch(_){return false;}}).slice(-12);
         conversation=saved.conversation.slice(-40).filter(m=>m&&typeof m.text==='string');
       }catch(_){storage.remove('lunwenfix-v3-chat');}
     }
@@ -474,7 +531,7 @@
     local = true; backendReady = false; aiAvailable = false;
     defaultsData = {rules:window.LunwenRules.defaults(),max_upload_mb:40,ai_available:false};
     defaultsData.summary = window.LunwenRules.summary(defaultsData.rules);
-    rules = defaultsData.rules; rows = defaultsData.summary; maxMB = 40; connected = true;
+    rules = engine.validate(defaultsData.rules); rows = engine.summary(rules); maxMB = 40; connected = true;
     $('connection').hidden = !notice;
     if (notice) {$('connection').textContent = notice; $('connection').classList.add('error');}
     else $('connection').classList.remove('error');
@@ -506,7 +563,7 @@
       const address = new URL(base, location.href);
       if (address.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(address.hostname)) throw new Error('处理服务地址需要使用 HTTPS。');
       defaultsData = await jsonFetch('/api/rules', {}, 15000);
-      rules = defaultsData.rules; rows = defaultsData.summary; maxMB = defaultsData.max_upload_mb || 40;
+      rules = engine.validate(defaultsData.rules); rows = engine.summary(rules); maxMB = defaultsData.max_upload_mb || 40;
       aiAvailable = !!defaultsData.ai_available; backendReady = true; connected = true;
       $('connection').hidden = true; $('connection').classList.remove('error');
       modeUI(); restoreChat();
