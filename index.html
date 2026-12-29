@@ -40,19 +40,21 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
-  <link rel="stylesheet" href="./styles.css?v=8fc7f0b">
+  <link rel="stylesheet" href="./styles.css?v=school-library-1">
   <script src="./config.js" defer></script>
   <script src="./jszip.min.js" defer></script>
   <script src="./rules.js?v=8fc7f0b" defer></script>
+  <script src="./school-templates.js?v=school-library-1" defer></script>
   <script src="./formatter.js?v=8fc7f0b" defer></script>
   <script src="./sample-doc.js" defer></script>
   <script src="./local-files.js" defer></script>
   <script src="./downloads.js?v=8fc7f0b" defer></script>
   <script src="./site.js?v=compliance-checklist" defer></script>
-  <script src="./app.js?v=8fc7f0b" defer></script>
+  <script src="./app.js?v=school-library-1" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-school" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5H2Zm3 3v7m5-7v7m4-7v7m5-7v7M2 21h20"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
     <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M8 13h8m-8 4h6"/></symbol>
     <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
@@ -92,9 +94,14 @@
           <p class="privacy-label"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>默认在浏览器本地处理</p>
           <h1 id="launchTitle">论文格式<span>一键修复</span></h1>
           <p class="launch-intro">选择 Word 文档，用一句话描述学校的格式要求。核对字体、行距和页边距，即可生成新的排版文件。</p>
-          <button id="startJourney" class="button start-button" type="button">
-            <span>开始排版</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>
-          </button>
+          <div class="launch-actions">
+            <button id="startJourney" class="button start-button" type="button">
+              <span>开始排版</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>
+            </button>
+            <button class="button outline" data-school-library type="button" aria-haspopup="dialog" aria-controls="schoolDialog" disabled>
+              <svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg>学校模板库
+            </button>
+          </div>
           <p class="launch-boundary">默认不上传论文原文。<a href="./disclaimer.html">查看支持范围</a></p>
         </div>
         <figure class="hero-demo">
@@ -132,7 +139,16 @@
     <main class="workspace" id="mainContent" tabindex="-1">
       <div class="intro">
         <div><h1 tabindex="-1">论文排版工作台</h1><p>选择文档，描述格式要求，核对后生成 Word 文件。</p></div>
-        <p class="privacy-label"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>默认本地处理</p>
+        <div class="workspace-actions">
+          <p class="privacy-label"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>默认本地处理</p>
+          <button class="button outline" data-school-library type="button" aria-haspopup="dialog" aria-controls="schoolDialog" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg>学校模板库
+          </button>
+        </div>
+      </div>
+      <div class="school-applied" id="schoolApplied" hidden>
+        <span role="status" id="schoolStatus"></span>
+        <button type="button" class="text-button" id="undoSchool">撤回模板</button>
       </div>
       <div id="connection" class="notice" role="status">正在准备格式助手…</div>
       <button id="localFallback" class="button outline" type="button" hidden>仅使用本机规则解析</button>
@@ -229,6 +245,33 @@
       <button id="mobileRun" class="mobile-tab mobile-tab-run" type="button" aria-label="生成排版文件" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg><span class="mobile-tab-label">生成</span></button>
       <button class="mobile-tab" type="button" data-mobile-target="result" aria-controls="result" aria-label="查看生成结果"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg><span class="mobile-tab-label">结果</span></button>
   </nav>
+
+  <dialog id="schoolDialog" class="school-dialog" aria-labelledby="schoolTitle">
+    <div class="school-header">
+      <h2 id="schoolTitle">学校模板库</h2>
+      <button type="button" id="closeSchool" aria-label="关闭学校模板库" autofocus>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <div class="school-content" tabindex="0" role="region" aria-label="模板格式预览">
+      <label id="schoolPicker" hidden>选择学校<select id="schoolSelect" class="rule-select"></select></label>
+      <div class="school-name">
+        <span class="school-symbol"><svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg></span>
+        <h3 id="schoolName"></h3><span class="tag">参考模板</span>
+      </div>
+      <p class="school-note">请以所在学院当年的论文格式要求为准。</p>
+      <dl class="school-rules" id="schoolHighlights"></dl>
+      <details id="schoolDetails">
+        <summary>查看完整格式设置</summary>
+        <dl class="school-rules" id="schoolRules"></dl>
+      </details>
+      <p class="school-note" id="schoolDraft" hidden>输入框中未发送的要求会保留，生成时将继续应用。</p>
+    </div>
+    <div class="school-footer">
+      <p class="school-note">应用后将替换当前设置并切换到全篇排版，可随时微调或撤回。</p>
+      <button type="button" class="button" id="applySchool">应用此模板</button>
+    </div>
+  </dialog>
 
   <!-- 全站页脚：品牌与站内导航 -->
   <footer class="site-footer" id="siteFooter">

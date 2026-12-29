@@ -1,6 +1,32 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const R = require('../rules.js');
+const schools = require('../school-templates.js');
+test('学校模板编号唯一，每次都生成独立且有效的全篇配置', () => {
+  assert.equal(new Set(schools.map(item=>item.id)).size,schools.length);
+  for (const school of schools) {
+    const first=school.create(), second=school.create();
+    assert.deepEqual(R.validate(first),first);
+    assert.equal(first.mode,'full');
+    first.sections.body.line.value=3;
+    first.page.left_cm=6;
+    assert.deepEqual(second,school.create());
+  }
+});
+test('上海师范大学参考模板保留首版排版参数，支持继续修改', () => {
+  const template=schools.find(item=>item.id==='shnu').create();
+  assert.equal(template.sections.body.font,'宋体');
+  assert.equal(template.sections.body.size,12);
+  assert.deepEqual(template.sections.body.line,{mode:'multiple',value:1.5});
+  assert.equal(template.sections.body.first_line,2);
+  assert.deepEqual([1,2,3].map(n=>template.sections['heading'+n].size),[16,14,12]);
+  assert.deepEqual(template.page,{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17});
+  const changed=R.parse('正文改为楷体',template).rules;
+  assert.equal(R.effective(changed,'body').font,'楷体');
+  assert.equal(R.effective(changed,'heading1').size,16);
+  assert.equal(R.effective(changed,'page').left_cm,3.17);
+  assert.equal(template.sections.body.font,'宋体');
+});
 const patch = (text, scope, rules) => R.effective(R.parse(text,rules).rules,scope);
 
 test('默认不写入任何属性，全篇模式保留原有默认排版', () => {

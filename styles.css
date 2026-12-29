@@ -259,6 +259,10 @@ a { color: var(--green); text-underline-offset: .22em; }
 
 .start-button .icon { transition: transform .18s ease; }
 .start-button:hover .icon { transform: translateX(3px); }
+.launch-actions, .workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.launch-actions .outline { min-height: 54px; padding-inline: 20px; font-size: 16px; }
+.workspace-actions { flex: none; }
+.workspace-actions .privacy-label { align-self: center; }
 .launch-boundary { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
 
 .hero-demo {
@@ -396,6 +400,104 @@ a { color: var(--green); text-underline-offset: .22em; }
 
 .workflow strong { font-size: 15px; }
 .workflow p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+/* 学校模板库 */
+html:has(.school-dialog[open]) { overflow: hidden; }
+.school-dialog {
+  padding: 0;
+  width: min(540px, calc(100% - 28px));
+  max-width: none;
+  max-height: 90vh;
+  max-height: 90dvh;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 20px 80px #102f2933;
+  --inset: clamp(16px, 4vw, 26px);
+}
+.school-dialog[open] { display: flex; flex-direction: column; }
+.school-dialog::backdrop { background: rgb(12 38 33 / .48); }
+.school-header, .school-footer, .school-name, .school-applied {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.school-header, .school-footer {
+  flex: none;
+  justify-content: space-between;
+  padding: 12px var(--inset);
+}
+.school-header { border-bottom: 1px solid var(--line); }
+.school-header h2, .school-name h3 { margin: 0; font-size: 19px; }
+.school-header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  margin-right: -8px;
+  background: transparent;
+  color: var(--muted);
+}
+.school-header button:hover { background: var(--soft); }
+.school-content { padding: 20px var(--inset) 12px; overflow: auto; overscroll-behavior: contain; }
+.school-content:focus-visible { outline-offset: -3px; }
+#schoolPicker { font-size: 14px; color: var(--muted); }
+#schoolSelect { margin: 6px 0 18px; }
+.school-name { gap: 10px; flex-wrap: wrap; }
+.school-name h3 { font-size: 21px; font-family: var(--serif); font-synthesis: weight; }
+.school-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--green);
+  color: var(--paper);
+}
+.school-symbol .icon { width: 24px; height: 24px; }
+.school-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.school-rules {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 18px;
+  margin: 16px 0 4px;
+  padding: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--wash);
+}
+.school-rules dt { color: var(--muted); }
+.school-rules dd { margin: 0; overflow-wrap: anywhere; }
+.school-content summary { padding-block: 12px; min-height: 46px; color: var(--green); font-size: 14px; font-weight: 650; }
+#schoolRules { margin-top: 0; }
+.school-footer { border-top: 1px solid var(--line); padding-block: 16px; }
+.school-footer .school-note { margin: 0; }
+.school-footer .button { flex: none; }
+.school-applied {
+  margin: -6px 0 18px;
+  padding: 4px 14px;
+  min-height: 48px;
+  justify-content: space-between;
+  color: var(--green-hover);
+  background: var(--soft);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.school-applied button { flex: none; min-height: 44px; }
+@media (max-width: 480px) {
+  .launch-actions, .workspace-actions { gap: 8px; }
+  .launch-actions .button { flex: 1; gap: 8px; padding-inline: 8px; font-size: 15px; min-height: 50px; }
+  .workspace-actions .button { padding-inline: 10px; gap: 6px; }
+  .school-rules { gap: 10px; padding: 12px; }
+  .school-footer { flex-direction: column; align-items: stretch; gap: 10px; }
+  .school-name { gap: 8px; }
+  .school-name h3 { font-size: 18px; }
+  .school-symbol { width: 34px; height: 34px; }
+}
 
 /* 工作台 */
 .workspace { padding-top: clamp(26px, 4vw, 52px); }

@@ -10,13 +10,14 @@
   let rules = null, rows = [], context = ['body'], history = [], file = null;
   let busy = false, chatting = false, connected = false, maxMB = 40, pollSerial = 0;
   let conversation = [], defaultsData = null, backendReady = false, aiAvailable = false;
+  let schoolId = null;
   const storage = {
     get(key) {try{return JSON.parse(sessionStorage.getItem(key));}catch(_){return null;}},
     set(key, value) {try{sessionStorage.setItem(key, JSON.stringify(value));}catch(_){}},
     remove(key) {try{sessionStorage.removeItem(key);}catch(_){}}
   };
   const cloudMode = () => backendReady && $('useCloud').checked;
-  function saveChat() {storage.set('lunwenfix-v3-chat', {rules, rows, context, history:history.slice(-12), conversation:conversation.slice(-40)});}
+  function saveChat() {storage.set('lunwenfix-v3-chat', {rules, rows, context, schoolId, history:history.slice(-12), conversation:conversation.slice(-40)});}
 
   /* ---------- 格式清单下拉框：常用预设，点击后立即写入当前规则 ---------- */
   const PARAGRAPH_PRESETS = {
@@ -71,13 +72,71 @@
     select.value = current;
   }
   const engine = window.LunwenRules;
+  const schools = window.LunwenSchools || [];
+  const library = $('schoolDialog');
+  const libraryButtons = document.querySelectorAll('[data-school-library]');
+  const snapshotRules = () => ({rules,rows,context,schoolId,conversation:conversation.slice()});
   function pushHistory() {
-    history.push({rules,rows,context,conversation:conversation.slice()});
+    history.push(snapshotRules());
     rules=engine.validate(rules);
   }
+  function previewSchool() {
+    const school=schools.find(item=>item.id===$('schoolSelect').value);
+    const template=engine.validate(school.create());
+    $('schoolName').textContent=school.name;
+    const highlights=$('schoolHighlights'), details=$('schoolRules');
+    highlights.replaceChildren(); details.replaceChildren();
+    const append=(list,label,value)=>list.append(el('dt',label),el('dd',value));
+    const sizes={16:'三号',14:'四号',12:'小四',10.5:'五号'};
+    const shortFont=style=>style.font+' '+(sizes[style.size]||style.size+' 磅');
+    const body=template.sections.body;
+    const line=body.line.mode==='multiple'?body.line.value+' 倍行距':
+      (body.line.mode==='exact'?'固定':'最小')+body.line.value+' 磅';
+    append(highlights,'正文',shortFont(body)+'，'+line);
+    append(highlights,'首行缩进',body.first_line+' 字符');
+    const headings=[1,2,3].map(n=>template.sections['heading'+n]);
+    const sameFont=headings.every(s=>s.font===headings[0].font);
+    const headingText=sameFont ? headings[0].font+' '+headings.map(s=>sizes[s.size]||s.size+' 磅').join(' / ')
+      : headings.map(shortFont).join(' · ');
+    append(highlights,'一至三级标题',headingText);
+    for (const row of engine.summary(template)) {
+      if (row.scope==='page') {
+        const {top_cm:top,bottom_cm:bottom,left_cm:left,right_cm:right,paper}=template.page;
+        const paired=top!==null && left!==null && top===bottom && left===right && paper==='keep';
+        append(highlights,paired?'页边距':'页面',paired?'上下 '+top+' cm，左右 '+left+' cm':row.value);
+      }
+      append(details,row.label,row.value);
+    }
+    $('schoolDetails').open=false;
+    library.querySelector('.school-content').scrollTop=0;
+  }
+  for (const school of schools) $('schoolSelect').add(new Option(school.name,school.id));
+  $('schoolPicker').hidden=schools.length<2;
+  $('schoolSelect').addEventListener('change',previewSchool);
+  for (const button of libraryButtons) button.addEventListener('click',()=>{
+    $('schoolSelect').value=schools.find(s=>s.id===schoolId)?.id || schools[0].id;
+    $('schoolDraft').hidden=!$('message').value.trim();
+    library.showModal();
+    previewSchool();
+  });
+  $('closeSchool').addEventListener('click',()=>library.close());
+  $('applySchool').addEventListener('click',()=>{
+    if (busy || chatting || !rules) return;
+    const school=schools.find(item=>item.id===$('schoolSelect').value);
+    const next=engine.validate(school.create());
+    history.push({...snapshotRules(),appliedSchool:school.id});
+    rules=next; schoolId=school.id; context=['body']; rows=engine.summary(rules);
+    conversation.push({role:'assistant',text:'已应用'+school.name+'参考模板。可以继续补充学院要求，或直接核对格式并生成。'});
+    library.close();
+    if ($('appView').hidden) $('startJourney').click();
+    paintChat(); paintRules(); controls(); saveChat();
+    if (!$('result').hidden) status('已更换模板，请重新生成文件。');
+  });
+  $('undoSchool').addEventListener('click',()=>$('undo').click());
   $('formatMode').addEventListener('change', event => {
     pushHistory();
     rules.mode=event.target.value;
+    rows=engine.summary(rules);
     paintRules();saveChat();controls();
   });
   function commitRuleChange(scope, focusField = 'preset') {
@@ -149,6 +208,11 @@
   }
   function controls() {
     const cloud = cloudMode();
+    for (const button of libraryButtons) {
+      button.hidden=!schools.length || !library.showModal;
+      button.disabled=!rules || busy || chatting;
+    }
+    $('undoSchool').disabled=busy || chatting;
     $('run').disabled = !file || !rules || busy || chatting || (cloud && !backendReady);
     $('formatMode').disabled = !rules || busy || chatting;
     document.querySelectorAll('#ruleSummary select').forEach(n=>n.disabled=busy||chatting);
@@ -215,6 +279,13 @@
   function paintRules(changed = []) {
     $('ruleSummary').replaceChildren();
     const selected=rules.mode==='selected';
+    const school=schools.find(item=>item.id===schoolId);
+    $('schoolApplied').hidden=!school || selected;
+    $('undoSchool').hidden=!school || history.at(-1)?.appliedSchool!==schoolId;
+    if (school && !selected) {
+      const edited=JSON.stringify(rows)!==JSON.stringify(engine.summary(school.create()));
+      $('schoolStatus').textContent=school.name+' · '+(edited?'已自定义':'已应用参考模板');
+    }
     $('formatMode').hidden=backendReady;
     for (const input of $('formatMode').elements) input.checked=input.value===rules.mode;
     const warnings=conversation.at(-1)?.warnings||[];
@@ -285,13 +356,13 @@
     if (extra.children.length) {more.append(extra); $('ruleSummary').append(more);}
     $('summaryNote').textContent = selected
       ? (count?'已指定 '+count+' 类格式，其他属性保留原样。':'请发送要求或选择预设。未指定的格式保留原样。')
-      : '未指定的项目使用整套默认格式，包括页边距。';
+      : (school?'基于'+school.name+'参考模板，按下方设置全篇排版。':'未指定的项目使用整套默认格式，包括页边距。');
   }
   async function sendMessage() {
     const text = $('message').value.trim();
     if (!text || chatting || !rules) return !text;
     chatting = true; controls(); $('sendLabel').textContent = '正在理解…';
-    const snapshot = {rules, rows, context, conversation:conversation.slice()};
+    const snapshot = snapshotRules();
     message('user', text);
     try {
       let data;
@@ -316,10 +387,11 @@
   document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {$('message').value = button.dataset.example; $('message').focus();}));
   $('undo').addEventListener('click', () => {
     const old = history.pop(); if (!old) return;
-    ({rules, rows, context, conversation} = old); paintChat(); paintRules(); controls(); saveChat();
+    ({rules, rows, context, conversation, schoolId=null} = old); paintChat(); paintRules(); controls(); saveChat();
   });
   $('reset').addEventListener('click', () => {
-    history.push({rules, rows, context, conversation:conversation.slice()});
+    history.push(snapshotRules());
+    schoolId=null;
     rules = engine.validate(defaultsData.rules); rows = engine.summary(rules); context = ['body'];
     conversation.push({role:'assistant', text:'已重置排版要求。可以重新描述要求，或点击撤回恢复刚才的设置。'});
     paintChat(); paintRules(); controls(); saveChat();
@@ -510,6 +582,7 @@
     if (saved && Array.isArray(saved.conversation) && Array.isArray(saved.history)) {
       try {
         rules=window.LunwenRules.validate(saved.rules);rows=window.LunwenRules.summary(rules);
+        schoolId=saved.schoolId || null;
         context=Array.isArray(saved.context)?saved.context:['body'];
         history=saved.history.filter(h=>{try{h.rules=engine.validate(h.rules);h.rows=engine.summary(h.rules);return Array.isArray(h.rows)&&Array.isArray(h.context)&&Array.isArray(h.conversation);}catch(_){return false;}}).slice(-12);
         conversation=saved.conversation.slice(-40).filter(m=>m&&typeof m.text==='string');
@@ -519,7 +592,7 @@
       try {
         const encoded=location.hash.slice(8);if(encoded.length>20000)throw new Error();
         const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))));
-        rules=window.LunwenRules.validate(data);rows=window.LunwenRules.summary(rules);context=['body'];history=[];
+        rules=window.LunwenRules.validate(data);rows=window.LunwenRules.summary(rules);context=['body'];history=[];schoolId=null;
         conversation=[{role:'assistant',text:'已带入原浏览器中的格式设置。请在这里重新选择论文，再生成文件。'}];
         saveChat();
       }catch(_){status('链接中的格式设置无效，请重新描述要求。',true);}
