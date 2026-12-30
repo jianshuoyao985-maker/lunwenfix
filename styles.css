@@ -442,12 +442,12 @@ html:has(.school-dialog[open]) { overflow: hidden; }
   color: var(--muted);
 }
 .school-header button:hover { background: var(--soft); }
-.school-content { padding: 20px var(--inset) 12px; overflow: auto; overscroll-behavior: contain; }
+.school-content { min-height: 0; padding: 16px var(--inset) 12px; overflow: auto; overscroll-behavior: contain; scroll-padding-block: 12px; }
 .school-content:focus-visible { outline-offset: -3px; }
-#schoolPicker { font-size: 14px; color: var(--muted); }
-#schoolSelect { margin: 6px 0 18px; }
-.school-name { gap: 10px; flex-wrap: wrap; }
-.school-name h3 { font-size: 21px; font-family: var(--serif); font-synthesis: weight; }
+#schoolPicker { display: block; margin-top: 14px; font-size: 14px; color: var(--muted); }
+#schoolSelect { margin: 6px 0 0; }
+.school-name { gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.school-name h3 { flex: 1; min-width: 0; font-size: 21px; font-family: var(--serif); font-synthesis: weight; overflow-wrap: anywhere; }
 .school-symbol {
   display: grid;
   place-items: center;
@@ -488,6 +488,70 @@ html:has(.school-dialog[open]) { overflow: hidden; }
   font-weight: 650;
 }
 .school-applied button { flex: none; min-height: 44px; }
+.school-applied span, #schoolDescription, #removeSchoolName, .library-feedback { overflow-wrap: anywhere; }
+#summaryNote { overflow-wrap: anywhere; }
+.library-toolbar, .personal-actions, .school-edit-bar > div, .save-school-link, #importSchool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.library-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.library-toolbar .button { gap: 6px; }
+.library-toolbar .icon, .save-school-link .icon { width: 18px; height: 18px; }
+.personal-actions { gap: 16px; flex-wrap: wrap; }
+.personal-actions:not([hidden]) + .school-rules { margin-top: 0; }
+.personal-actions .danger-link { color: var(--error); margin-left: auto; min-width: 44px; }
+.library-feedback {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: var(--soft);
+  color: var(--green-hover);
+  font-size: 14px;
+  border-radius: 8px;
+}
+.library-feedback.is-error { background: var(--error-bg); color: var(--error); }
+.save-school-link { margin-top: 6px; font-weight: 650; }
+.school-form, .school-identity { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.school-identity { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.school-identity label, .school-form > label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.school-form :is(input:not([type=checkbox]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  font-weight: 400;
+  color: var(--ink);
+  font-size: 16px;
+}
+.school-form textarea { line-height: 1.6; resize: vertical; }
+.school-source { min-width: 0; margin-top: -8px; }
+.school-source > div, #chooseSchoolWord { display: flex; align-items: center; gap: 6px; }
+.school-source > div { justify-content: space-between; flex-wrap: wrap; }
+.school-source label { font-size: 14px; font-weight: 650; }
+#chooseSchoolWord .icon { width: 17px; height: 17px; }
+#wordFeedback.is-error { color: var(--error); }
+.school-form :is(input,textarea)::placeholder { color: var(--muted); }
+.school-form :is(input,textarea)[aria-invalid="true"] { border-color: var(--error); }
+#schoolTextHint { margin-top: -8px; }
+#schoolFormError, #schoolReview, #removeSchoolName { margin: 0; }
+#schoolReview .check-label { color: inherit; }
+.school-preview { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.school-preview h3 { font-size: 16px; margin: 0; }
+.school-preview .school-note { margin-top: 3px; }
+.school-preview .school-rules { margin: 10px 0 0; }
+.school-edit-bar > div { flex: none; justify-content: flex-end; gap: 16px; }
+.school-edit-bar .text-button { min-width: 44px; }
+.school-edit-bar .danger-button { background: var(--error); }
+.school-edit-bar .danger-button:hover:not(:disabled) { background: #812c26; }
 @media (max-width: 480px) {
   .launch-actions, .workspace-actions { gap: 8px; }
   .launch-actions .button { flex: 1; gap: 8px; padding-inline: 8px; font-size: 15px; min-height: 50px; }
@@ -497,6 +561,18 @@ html:has(.school-dialog[open]) { overflow: hidden; }
   .school-name { gap: 8px; }
   .school-name h3 { font-size: 18px; }
   .school-symbol { width: 34px; height: 34px; }
+  .school-identity { grid-template-columns: minmax(0,1fr); }
+  .school-edit-bar > div { justify-content: space-between; }
+  .school-edit-bar .button { flex: 1; }
+  .school-edit-bar .school-note { text-align: center; }
+  .library-toolbar .button { padding-inline: 10px; }
+  #importSchool { gap: 5px; }
+}
+@media (max-height: 500px) {
+  .school-dialog { max-height: 96vh; max-height: 96dvh; }
+  .school-header, .school-footer { padding-block: 5px; }
+  .school-edit-bar .school-note { display: none; }
+  .school-edit-bar { align-items: stretch; flex-direction: column; }
 }
 
 /* 工作台 */

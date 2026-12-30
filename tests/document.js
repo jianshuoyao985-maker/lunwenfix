@@ -17,6 +17,12 @@ function check(ok,description) {
 }
 async function run() {
   const sample=await LunwenSample.create();
+  const school=await LunwenFormatter.extractTemplate(sample);
+  const bodyStyle=LunwenRules.effective(school,'body');
+  check(school.mode==='selected' && bodyStyle.font==='宋体' && bodyStyle.size===12 && bodyStyle.line.value===1.5 && bodyStyle.first_line===2,'样文提取正文命名样式和缩进');
+  check(LunwenRules.effective(school,'heading1').align==='center' && LunwenRules.effective(school,'heading3').size===12 && LunwenRules.effective(school,'heading2').latin_font==='Times New Roman','提取标题层级及继承的西文字体');
+  check(school.page.top_cm===2.54 && school.page.left_cm===3.17 && school.page.paper==='A4','提取统一页边距和 A4 纸张');
+  check(!JSON.stringify(school).includes('协作学习') && !JSON.stringify(school).includes(sample.name),'提取的模板不包含文件名和正文');
   const source=await unzip(sample);
   const simple=text=>'<w:p><w:r><w:t>'+text+'</w:t></w:r></w:p>';
   const body=[
@@ -31,6 +37,18 @@ async function run() {
   const inputXml='<w:document xmlns:w="'+W+'"><w:body>'+body+'</w:body></w:document>';
   source.file('word/document.xml',inputXml);
   const file=new File([await source.generateAsync({type:'blob'})],'测试.docx');
+  const extracted=await LunwenFormatter.extractTemplate(file);
+  const direct=LunwenRules.effective(extracted,'body');
+  check(direct.size===16 && direct.bold && direct.align==='right' && direct.line.value===2,'段落直接设置优先于样式');
+  check(!LunwenRules.effective(extracted,'page').paper && !Object.keys(LunwenRules.effective(extracted,'table')).length,'不添加样文没有设置的纸张或表格规则');
+  const sparse=new JSZip();
+  sparse.file('[Content_Types].xml',await source.file('[Content_Types].xml').async('string'));
+  sparse.file('word/document.xml','<w:document xmlns:w="'+W+'"><w:body><w:p><w:pPr><w:sectPr><w:pgMar w:left="1100" w:right="1440"/></w:sectPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>第一段文字。</w:t></w:r></w:p><w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>第二段文字。</w:t></w:r></w:p><w:sectPr><w:pgMar w:left="1500" w:right="1440"/></w:sectPr></w:body></w:document>');
+  const mixed=await LunwenFormatter.extractTemplate(new File([await sparse.generateAsync({type:'blob'})],'分节.docx'));
+  check(!('size' in LunwenRules.effective(mixed,'body')) && !('left_cm' in LunwenRules.effective(mixed,'page')) && mixed.page.right_cm===2.54,'冲突的字号和跨节不一致的边距不写入模板');
+  let rejected=false;
+  try {await LunwenFormatter.extractTemplate(new File(['invalid'],'无效.docx'));} catch (_) {rejected=true;}
+  check(rejected,'提取样文也会检查 Word 文件结构');
   async function format(text) {
     const result=await LunwenFormatter.format(file,LunwenRules.parse(text).rules);
     const zip=await unzip(result.blob), doc=xml(await part(zip));

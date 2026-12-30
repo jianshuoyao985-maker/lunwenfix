@@ -40,17 +40,19 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
-  <link rel="stylesheet" href="./styles.css?v=school-library-1">
+  <link rel="stylesheet" href="./styles.css?v=personal-schools-1">
   <script src="./config.js" defer></script>
   <script src="./jszip.min.js" defer></script>
-  <script src="./rules.js?v=8fc7f0b" defer></script>
+  <script src="./rules.js?v=personal-schools-1" defer></script>
   <script src="./school-templates.js?v=school-library-1" defer></script>
-  <script src="./formatter.js?v=8fc7f0b" defer></script>
+  <script src="./personal-templates.js?v=personal-schools-1" defer></script>
+  <script src="./school-library.js?v=personal-schools-1" defer></script>
+  <script src="./formatter.js?v=personal-schools-1" defer></script>
   <script src="./sample-doc.js" defer></script>
   <script src="./local-files.js" defer></script>
   <script src="./downloads.js?v=8fc7f0b" defer></script>
   <script src="./site.js?v=compliance-checklist" defer></script>
-  <script src="./app.js?v=school-library-1" defer></script>
+  <script src="./app.js?v=personal-schools-1" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -220,6 +222,9 @@
           <div class="summary-intro"><span class="status-dot"></span><p id="summaryNote" role="status">未指定的格式保留原样</p></div>
           <div id="ruleWarnings" class="rule-warnings" hidden></div>
           <div id="ruleSummary" class="rule-summary"><p class="muted">格式清单加载中…</p></div>
+          <button id="saveCurrentTemplate" class="text-button save-school-link" type="button" aria-haspopup="dialog" aria-controls="schoolDialog" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg>保存为学校模板
+          </button>
           <p class="small-note">使用保守识别：含公式、图片或复杂域的段落会尽量保留原格式，处理后请检查封面与目录。</p>
           <div class="generate-box">
             <label id="keepResultOption" class="check-label keep-result"><input id="keepResult" type="checkbox">在本浏览器保存结果，24 小时内可恢复（默认不保存）</label>
@@ -253,23 +258,85 @@
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
       </button>
     </div>
-    <div class="school-content" tabindex="0" role="region" aria-label="模板格式预览">
-      <label id="schoolPicker" hidden>选择学校<select id="schoolSelect" class="rule-select"></select></label>
-      <div class="school-name">
-        <span class="school-symbol"><svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg></span>
-        <h3 id="schoolName"></h3><span class="tag">参考模板</span>
+    <div class="school-content" id="schoolContent" tabindex="0" role="region" aria-labelledby="schoolTitle">
+      <div id="schoolBrowser">
+        <div class="library-toolbar">
+          <button class="button secondary" type="button" id="addSchool">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加学校模板
+          </button>
+          <button class="text-button" type="button" id="importSchool">
+            <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>导入 JSON
+          </button>
+          <input type="file" id="schoolFile" accept=".json,application/json" hidden>
+        </div>
+        <p class="school-note">我的模板只保存在此浏览器，可导出后在其他设备导入。</p>
+        <p class="library-feedback" id="libraryFeedback" role="status" hidden></p>
+        <p class="library-feedback is-error" id="libraryWarning" role="alert" hidden></p>
+        <label id="schoolPicker" hidden>选择模板<select id="schoolSelect" class="rule-select"></select></label>
+        <div class="school-name">
+          <span class="school-symbol"><svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg></span>
+          <h3 id="schoolName"></h3><span class="tag" id="schoolTag">参考模板</span>
+        </div>
+        <p class="school-note" id="schoolDescription">请以所在学院当年的论文格式要求为准。</p>
+        <div class="personal-actions" id="personalActions" hidden>
+          <button type="button" class="text-button" id="editSchool">编辑模板</button>
+          <button type="button" class="text-button" id="exportSchool">导出 JSON</button>
+          <button type="button" class="text-button danger-link" id="deleteSchool">删除</button>
+        </div>
+        <dl class="school-rules" id="schoolHighlights"></dl>
+        <details id="schoolDetails">
+          <summary>查看完整格式设置</summary>
+          <dl class="school-rules" id="schoolRules"></dl>
+        </details>
+        <p class="school-note" id="schoolDraft" hidden>输入框中未发送的要求会保留，生成时将继续应用。</p>
       </div>
-      <p class="school-note">请以所在学院当年的论文格式要求为准。</p>
-      <dl class="school-rules" id="schoolHighlights"></dl>
-      <details id="schoolDetails">
-        <summary>查看完整格式设置</summary>
-        <dl class="school-rules" id="schoolRules"></dl>
-      </details>
-      <p class="school-note" id="schoolDraft" hidden>输入框中未发送的要求会保留，生成时将继续应用。</p>
+      <form id="schoolForm" class="school-form" autocomplete="off" hidden novalidate>
+        <div class="school-identity">
+          <label>学校名称<input id="customSchoolName" type="text" required maxlength="60" placeholder="如 上海师范大学"></label>
+          <label>版本说明（选填）<input id="customSchoolVariant" maxlength="40" type="text" placeholder="如 教育学院 · 2026 本科"></label>
+        </div>
+        <div class="school-source">
+          <div>
+            <label for="schoolSource">起始设置</label>
+            <button id="chooseSchoolWord" type="button" class="text-button" title="从本机 .docx 样文提取常见格式，最大 40 MB">
+              <svg class="icon" aria-hidden="true"><use href="#icon-file"/></svg>从 Word 样文提取
+            </button>
+            <input type="file" id="schoolWord" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+          </div>
+          <select id="schoolSource" class="rule-select"></select>
+          <p class="school-note" id="wordFeedback" role="status" hidden></p>
+        </div>
+        <label><span id="schoolTextLabel">学校格式要求</span>
+          <textarea id="schoolText" maxlength="6000" rows="4" aria-describedby="schoolTextHint" placeholder="正文宋体小四，1.5 倍行距，首行缩进 2 字；一级标题黑体三号居中；页边距上下 2.5 厘米，左右 3 厘米。"></textarea>
+        </label>
+        <p class="school-note" id="schoolTextHint">可粘贴学校的格式规范。只在本机解析，请勿粘贴论文正文。</p>
+        <div class="library-feedback is-error" id="schoolFormError" role="alert" hidden></div>
+        <div id="schoolReview" class="rule-warnings" hidden>
+          <div id="schoolUnrecognized"></div>
+          <label class="check-label"><input type="checkbox" id="acceptSchoolWarnings">我已核对提示，同意仅保存下方识别出的设置</label>
+        </div>
+        <section class="school-preview" aria-labelledby="schoolPreviewTitle">
+          <h3 id="schoolPreviewTitle">格式预览</h3>
+          <p class="school-note" id="schoolPreviewCount" role="status"></p>
+          <dl id="schoolPreview" class="school-rules" hidden></dl>
+        </section>
+      </form>
+      <div id="schoolRemove" hidden>
+        <h3 id="removeSchoolName"></h3>
+        <p>删除后无法从模板库恢复。当前工作台设置和已导出的文件会保留。</p>
+      </div>
     </div>
-    <div class="school-footer">
-      <p class="school-note">应用后将替换当前设置并切换到全篇排版，可随时微调或撤回。</p>
+    <div class="school-footer" id="schoolApplyBar">
+      <p class="school-note" id="schoolApplyHint"></p>
       <button type="button" class="button" id="applySchool">应用此模板</button>
+    </div>
+    <div class="school-footer school-edit-bar" id="schoolEditBar" hidden>
+      <p class="school-note" id="schoolEditNote">仅在本机保存名称、版本和格式设置。</p>
+      <div>
+        <button type="button" class="text-button" id="cancelSchool">取消</button>
+        <button type="submit" form="schoolForm" class="button" id="saveSchool">保存模板</button>
+        <button type="button" class="button danger-button" id="confirmRemoveSchool" hidden>确认删除</button>
+      </div>
     </div>
   </dialog>
 

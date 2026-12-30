@@ -72,66 +72,27 @@
     select.value = current;
   }
   const engine = window.LunwenRules;
-  const schools = window.LunwenSchools || [];
-  const library = $('schoolDialog');
-  const libraryButtons = document.querySelectorAll('[data-school-library]');
+  const library = window.LunwenSchoolLibrary({
+    getState:()=>({rules,schoolId,pending:Boolean($('message').value.trim())}),
+    onApply:applySchool,
+    onCatalogChange:()=>{if(rules) paintSchool();}
+  });
   const snapshotRules = () => ({rules,rows,context,schoolId,conversation:conversation.slice()});
   function pushHistory() {
     history.push(snapshotRules());
     rules=engine.validate(rules);
   }
-  function previewSchool() {
-    const school=schools.find(item=>item.id===$('schoolSelect').value);
-    const template=engine.validate(school.create());
-    $('schoolName').textContent=school.name;
-    const highlights=$('schoolHighlights'), details=$('schoolRules');
-    highlights.replaceChildren(); details.replaceChildren();
-    const append=(list,label,value)=>list.append(el('dt',label),el('dd',value));
-    const sizes={16:'三号',14:'四号',12:'小四',10.5:'五号'};
-    const shortFont=style=>style.font+' '+(sizes[style.size]||style.size+' 磅');
-    const body=template.sections.body;
-    const line=body.line.mode==='multiple'?body.line.value+' 倍行距':
-      (body.line.mode==='exact'?'固定':'最小')+body.line.value+' 磅';
-    append(highlights,'正文',shortFont(body)+'，'+line);
-    append(highlights,'首行缩进',body.first_line+' 字符');
-    const headings=[1,2,3].map(n=>template.sections['heading'+n]);
-    const sameFont=headings.every(s=>s.font===headings[0].font);
-    const headingText=sameFont ? headings[0].font+' '+headings.map(s=>sizes[s.size]||s.size+' 磅').join(' / ')
-      : headings.map(shortFont).join(' · ');
-    append(highlights,'一至三级标题',headingText);
-    for (const row of engine.summary(template)) {
-      if (row.scope==='page') {
-        const {top_cm:top,bottom_cm:bottom,left_cm:left,right_cm:right,paper}=template.page;
-        const paired=top!==null && left!==null && top===bottom && left===right && paper==='keep';
-        append(highlights,paired?'页边距':'页面',paired?'上下 '+top+' cm，左右 '+left+' cm':row.value);
-      }
-      append(details,row.label,row.value);
-    }
-    $('schoolDetails').open=false;
-    library.querySelector('.school-content').scrollTop=0;
-  }
-  for (const school of schools) $('schoolSelect').add(new Option(school.name,school.id));
-  $('schoolPicker').hidden=schools.length<2;
-  $('schoolSelect').addEventListener('change',previewSchool);
-  for (const button of libraryButtons) button.addEventListener('click',()=>{
-    $('schoolSelect').value=schools.find(s=>s.id===schoolId)?.id || schools[0].id;
-    $('schoolDraft').hidden=!$('message').value.trim();
-    library.showModal();
-    previewSchool();
-  });
-  $('closeSchool').addEventListener('click',()=>library.close());
-  $('applySchool').addEventListener('click',()=>{
+  function applySchool(school) {
     if (busy || chatting || !rules) return;
-    const school=schools.find(item=>item.id===$('schoolSelect').value);
     const next=engine.validate(school.create());
     history.push({...snapshotRules(),appliedSchool:school.id});
     rules=next; schoolId=school.id; context=['body']; rows=engine.summary(rules);
-    conversation.push({role:'assistant',text:'已应用'+school.name+'参考模板。可以继续补充学院要求，或直接核对格式并生成。'});
-    library.close();
+    const title=window.LunwenPersonalTemplates.displayName(school);
+    conversation.push({role:'assistant',text:'已应用「'+title+'」'+(school.personal?'个人模板':'参考模板')+'。可以继续补充学院要求，或直接核对格式并生成。'});
     if ($('appView').hidden) $('startJourney').click();
     paintChat(); paintRules(); controls(); saveChat();
     if (!$('result').hidden) status('已更换模板，请重新生成文件。');
-  });
+  }
   $('undoSchool').addEventListener('click',()=>$('undo').click());
   $('formatMode').addEventListener('change', event => {
     pushHistory();
@@ -208,10 +169,7 @@
   }
   function controls() {
     const cloud = cloudMode();
-    for (const button of libraryButtons) {
-      button.hidden=!schools.length || !library.showModal;
-      button.disabled=!rules || busy || chatting;
-    }
+    library.setDisabled(!rules || busy || chatting,rows.some(row=>row.active));
     $('undoSchool').disabled=busy || chatting;
     $('run').disabled = !file || !rules || busy || chatting || (cloud && !backendReady);
     $('formatMode').disabled = !rules || busy || chatting;
@@ -276,16 +234,28 @@
     message('assistant', '你好，把学校的格式要求发给我就好。\n文档默认只在当前浏览器内处理，不会上传。我会列出识别到的设置，你可以接着补充，或撤回上一轮。页眉页脚、目录、封面、公式等请自行核对。');
     for (const m of conversation) message(m.role, m.text, m.changes, m.warnings);
   }
+  function paintSchool() {
+    const selected=rules.mode==='selected';
+    const school=library.find(schoolId);
+    const original=school?.create();
+    const attached=school && original.mode===rules.mode;
+    $('schoolApplied').hidden=!attached;
+    $('undoSchool').hidden=!attached || history.at(-1)?.appliedSchool!==schoolId;
+    if (attached) {
+      const edited=JSON.stringify(rows)!==JSON.stringify(engine.summary(original));
+      const state=edited?'已自定义':school.personal?'已应用个人模板':'已应用参考模板';
+      $('schoolStatus').textContent=window.LunwenPersonalTemplates.displayName(school)+' · '+state;
+    }
+    const count=rows.filter(row=>row.active).length;
+    const summary=selected
+      ? (count?'已指定 '+count+' 类格式，其他属性保留原样。':'请发送要求或选择预设。未指定的格式保留原样。')
+      : '未指定的项目使用整套默认格式，包括页边距。';
+    $('summaryNote').textContent=attached && !selected?'基于「'+school.name+'」的设置全篇排版。':summary;
+  }
   function paintRules(changed = []) {
     $('ruleSummary').replaceChildren();
     const selected=rules.mode==='selected';
-    const school=schools.find(item=>item.id===schoolId);
-    $('schoolApplied').hidden=!school || selected;
-    $('undoSchool').hidden=!school || history.at(-1)?.appliedSchool!==schoolId;
-    if (school && !selected) {
-      const edited=JSON.stringify(rows)!==JSON.stringify(engine.summary(school.create()));
-      $('schoolStatus').textContent=school.name+' · '+(edited?'已自定义':'已应用参考模板');
-    }
+    paintSchool();
     $('formatMode').hidden=backendReady;
     for (const input of $('formatMode').elements) input.checked=input.value===rules.mode;
     const warnings=conversation.at(-1)?.warnings||[];
@@ -354,9 +324,6 @@
     }
     $('ruleSummary').append(main);
     if (extra.children.length) {more.append(extra); $('ruleSummary').append(more);}
-    $('summaryNote').textContent = selected
-      ? (count?'已指定 '+count+' 类格式，其他属性保留原样。':'请发送要求或选择预设。未指定的格式保留原样。')
-      : (school?'基于'+school.name+'参考模板，按下方设置全篇排版。':'未指定的项目使用整套默认格式，包括页边距。');
   }
   async function sendMessage() {
     const text = $('message').value.trim();

@@ -70,7 +70,7 @@ window.LunwenFormatter = (() => {
   }
   function stylesIndex(text) {
     if(!text)return new Map();const doc=xml(text),styles=new Map();
-    for(const s of all(doc,'style')) styles.set(attr(s,'styleId'),{name:attr(direct(s,'name'),'val')||'',base:attr(direct(s,'basedOn'),'val'),outline:attr(direct(direct(s,'pPr'),'outlineLvl'),'val'),numbered:!!direct(direct(s,'pPr'),'numPr')});
+    for(const s of all(doc,'style')) styles.set(attr(s,'styleId'),{node:s,name:attr(direct(s,'name'),'val')||'',base:attr(direct(s,'basedOn'),'val'),outline:attr(direct(direct(s,'pPr'),'outlineLvl'),'val'),numbered:!!direct(direct(s,'pPr'),'numPr')});
     return styles;
   }
   function styleInfo(p,styles) {
@@ -176,8 +176,7 @@ window.LunwenFormatter = (() => {
     return end>0?end:0;
   }
   const memoryError = error => error && (error instanceof RangeError || /memory|allocation|out of memory|内存/i.test(String(error.message||error)));
-  async function format(file,inputRules,onProgress=()=>{}) {
-    const rules=window.LunwenRules.validate(inputRules);
+  async function readDocument(file,onProgress=()=>{}) {
     if(!/\.docx$/i.test(file.name))throw new Error('本机处理支持 .docx。请先在 Word / WPS 中将旧版 .doc 另存为 .docx，再上传。');
     if(!file.size||file.size>40*1024*1024)throw new Error('请选择非空且不超过 40 MB 的 .docx 文件。');
     onProgress('正在本机读取文档…',3);
@@ -193,6 +192,139 @@ window.LunwenFormatter = (() => {
     const doc=xml(await zip.file('word/document.xml').async('string')),root=doc.documentElement;
     if(root.namespaceURI!==W||root.localName!=='document')throw new Error('暂不支持 Strict OOXML，请在 Word 中另存为普通 .docx。');
     const body=direct(root,'body');if(!body)throw new Error('文档缺少正文。');
+    return {zip,doc,root,body};
+  }
+
+  // Read explicit Word properties only. Missing values stay unselected instead
+  // of being filled in from LunwenFix's own defaults.
+  function readProperties(ppr,rpr) {
+    const style={};
+    const number=(node,key)=>{
+      const value=attr(node,key);
+      return value!=null && /^\d+$/.test(value) ? Number(value) : NaN;
+    };
+    const fonts=direct(rpr,'rFonts');
+    const font=attr(fonts,'eastAsia'), latin=attr(fonts,'ascii')||attr(fonts,'hAnsi');
+    const usable=value=>value?.trim() && value.length<=64 && !/[<>\x00-\x1f]/.test(value);
+    if(usable(font)) style.font=font.trim();
+    if(usable(latin)) style.latin_font=latin.trim();
+    const size=number(direct(rpr,'sz'),'val')/2;
+    if(size>=5 && size<=72) style.size=size;
+    const bold=direct(rpr,'b');
+    if(bold) style.bold=!/^(?:0|off|false)$/i.test(attr(bold,'val'));
+    const align=attr(direct(ppr,'jc'),'val');
+    if(['left','right','center','both'].includes(align)) style.align=align;
+    const spacing=direct(ppr,'spacing');
+    const line=number(spacing,'line'), mode=attr(spacing,'lineRule')||'auto';
+    if(mode==='auto' && line>=120 && line<=1200) style.line={mode:'multiple',value:Math.round(line/240*1000)/1000};
+    if(['exact','atLeast'].includes(mode) && line>=100 && line<=2000) style.line={mode,value:line/20};
+    for(const side of ['before','after']) {
+      const gap=number(spacing,side)/20;
+      if(gap>=0 && gap<=100 && !attr(spacing,side+'Lines') && !/^(1|true|on)$/.test(attr(spacing,side+'Autospacing'))) style['space_'+side]=gap;
+    }
+    const ind=direct(ppr,'ind'), chars=number(ind,'firstLineChars')/100;
+    if(chars>=0 && chars<=10) style.first_line=chars;
+    else if(number(ind,'firstLine')===0) style.first_line=0;
+    return style;
+  }
+  async function extractTemplate(file) {
+    const {zip,body}=await readDocument(file);
+    const engine=window.LunwenRules, rules=engine.defaults();
+    const source=zip.file('word/styles.xml');
+    const styles=stylesIndex(source && await source.async('string'));
+    const named={},cache=new Map();
+    let normal;
+    for(const [id,entry] of styles) {
+      if(attr(entry.node,'type')!=='paragraph')continue;
+      const name=entry.name||id;
+      if(attr(entry.node,'default')==='1' || /^(Normal|正文)$/i.test(name)) normal=id;
+      const heading=name.match(/^(?:heading|标题)\s*([123])$/i);
+      if(heading) named['heading'+heading[1]]=id;
+      if(/^(Body Text|正文文本)$/i.test(name)) named.body=id;
+    }
+    named.body ||= normal;
+    function inherited(id) {
+      if(cache.has(id))return cache.get(id);
+      const visited=new Set(), chain=[];
+      for(let sid=id;styles.has(sid)&&!visited.has(sid)&&visited.size<32;sid=styles.get(sid).base) {
+        visited.add(sid);
+        const node=styles.get(sid).node;
+        chain.unshift(readProperties(direct(node,'pPr'),direct(node,'rPr')));
+      }
+      const result=Object.assign({},...chain);
+      cache.set(id,result);
+      return result;
+    }
+    const samples={body:[],heading1:[],heading2:[],heading3:[]};
+    const paragraphs=all(body,'p');
+    const plain=paragraphs.map(p=>all(p,'t').filter(t=>ancestor(t,'p')===p).map(t=>t.textContent).join('').trim());
+    let region='body', fieldDepth=0;
+    for(let i=coverBoundary(plain);i<paragraphs.length;i++) {
+      if(i && i%200===0)await new Promise(resolve=>setTimeout(resolve,0));
+      const p=paragraphs[i], text=plain[i];
+      const fields=all(p,'fldChar'), inField=fieldDepth>0 || fields.length;
+      for(const f of fields)fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
+      if(!text || inField || ancestor(p,'tc') || ancestor(p,'txbxContent') ||
+         ['fldSimple','drawing','pict','object','ins','del'].some(k=>all(p,k).length) || all(p,'oMath',M).length)continue;
+      const info=styleInfo(p,styles);
+      let kind;
+      [kind,region]=classify(text,info,region);
+      if(!Object.hasOwn(samples,kind) || (kind==='body' && info.numbered))continue;
+      const ppr=direct(p,'pPr'), sid=attr(direct(ppr,'pStyle'),'val')||normal;
+      // Prefer the longest text run so an opening bullet or initial does not set the font.
+      let longest=0,rpr;
+      for(const run of all(p,'r')) {
+        const len=direct(run,'t')?.textContent.trim().length||0;
+        if(len>longest) {longest=len;rpr=direct(run,'rPr');}
+      }
+      const directStyle=readProperties(ppr,rpr);
+      const style={...inherited(sid),...directStyle};
+      const indent=direct(ppr,'ind');
+      if(indent && (attr(indent,'hanging')!=null || attr(indent,'hangingChars')!=null))delete style.first_line;
+      else if(indent && attr(indent,'firstLine')!=null && !('first_line' in directStyle)) {
+        const chars=Number(attr(indent,'firstLine'))/(20*style.size);
+        if(chars>=0 && chars<=10) style.first_line=Math.round(chars*100)/100;
+        else delete style.first_line;
+      }
+      samples[kind].push(style);
+    }
+    // A property is included only when a strict majority of the sampled
+    // paragraphs agree. Never combine different page margins across sections.
+    for(const [scope,group] of Object.entries(samples)) {
+      if(!group.length && named[scope])group.push(inherited(named[scope]));
+      const patch={};
+      for(const key of Object.keys(rules.sections[scope])) {
+        const counts=new Map();
+        for(const sample of group) {
+          if(!(key in sample))continue;
+          const value=JSON.stringify(sample[key]), count=(counts.get(value)||0)+1;
+          if(count>group.length/2) {patch[key]=sample[key];break;}
+          counts.set(value,count);
+        }
+      }
+      if(Object.keys(patch).length) {
+        Object.assign(rules.sections[scope],patch);
+        engine.selectFields(rules,scope,patch);
+      }
+    }
+    const sections=all(body,'sectPr').filter(s=>!ancestor(s,'sectPrChange')&&!ancestor(s,'pPrChange'));
+    const page={};
+    for(const side of ['top','bottom','left','right']) {
+      const values=sections.map(s=>Number(attr(direct(s,'pgMar'),side)));
+      const cm=Math.round(values[0]*2.54/1440*100)/100;
+      if(cm>=0.5 && cm<=6 && values.every(v=>v===values[0]))page[side+'_cm']=cm;
+    }
+    if(sections.length && sections.every(s=>{
+      const size=direct(s,'pgSz'), w=Number(attr(size,'w')),h=Number(attr(size,'h'));
+      return Math.abs(Math.min(w,h)-11906)<=5 && Math.abs(Math.max(w,h)-16838)<=5;
+    }))page.paper='A4';
+    if(Object.keys(page).length) {Object.assign(rules.page,page);engine.selectFields(rules,'page',page);}
+    if(!engine.summary(rules).some(row=>row.active))throw new Error('未找到明确的正文、标题或页面设置，请直接粘贴学校的格式要求。');
+    return engine.validate(rules);
+  }
+  async function format(file,inputRules,onProgress=()=>{}) {
+    const rules=window.LunwenRules.validate(inputRules);
+    const {zip,doc,root,body}=await readDocument(file,onProgress);
     const before=fingerprint(root),styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
     const patches=Object.fromEntries(Object.keys(rules.sections).map(k=>[k,window.LunwenRules.effective(rules,k)]));
     const page=window.LunwenRules.effective(rules,'page');
@@ -271,5 +403,5 @@ window.LunwenFormatter = (() => {
     return {blob,name:file.name.replace(/\.docx$/i,'')+'_格式整理.docx',original_name:file.name,created_at:Date.now(),expires_at:Date.now()+86400000,
       report:{content_unchanged:true,formatted,preserved,pageSections,coverDetected:coverEnd>0,rules,notes}};
   }
-  return {format,MIME};
+  return {format,extractTemplate,MIME};
 })();

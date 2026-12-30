@@ -47,13 +47,15 @@ globalThis.LunwenRules = (() => {
   function validate(value) {
     value=upgrade(value);
     const template = defaults();
-    const sameKeys = (a,b) => a && typeof a==='object' && !Array.isArray(a) && Object.keys(a).sort().join('|')===Object.keys(b).sort().join('|');
+    const sameKeys = (a,b) => a && typeof a==='object' && !Array.isArray(a) &&
+      Object.keys(a).length===Object.keys(b).length && Object.keys(b).every(key=>Object.hasOwn(a,key));
     const bound = (n,lo,hi,label) => {if (typeof n!=='number' || !Number.isFinite(n) || n<lo || n>hi) throw new Error(label+'应在 '+lo+'–'+hi+' 之间。');};
     if (!sameKeys(value,template) || !sameKeys(value.sections,labels) || !sameKeys(value.page,template.page)) throw new Error('格式配置无效，请恢复默认格式后重试。');
     if (!['full','selected'].includes(value.mode) || !value.selected || typeof value.selected!=='object' || Array.isArray(value.selected)) throw new Error('排版模式无效。');
     for (const [scope,keys] of Object.entries(value.selected)) {
       const shape=scope==='page'?template.page:template.sections[scope];
-      if (!(scope==='page'||Object.hasOwn(labels,scope)) || !Array.isArray(keys) || !keys.every(k=>typeof k==='string' && k!=='enabled' && Object.hasOwn(shape,k))) throw new Error('排版范围无效。');
+      if (!(scope==='page'||Object.hasOwn(labels,scope)) || !Array.isArray(keys) || keys.length!==new Set(keys).size ||
+          !keys.every(k=>typeof k==='string' && k!=='enabled' && Object.hasOwn(shape,k))) throw new Error('排版范围无效。');
     }
     for (const [scope,style] of Object.entries(value.sections)) {
       if (!sameKeys(style,template.sections[scope])) throw new Error('段落配置无效。');
