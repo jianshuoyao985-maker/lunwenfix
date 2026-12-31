@@ -193,12 +193,7 @@
     $('useCloud').disabled = busy;
     $('keepResult').disabled = busy;
     $('loadSample').disabled = busy || chatting;
-    const example=$('exampleEntry');
-    const resume=!!file || !$('result').hidden;
-    example.disabled=!rules || busy || chatting;
-    example.dataset.resume=String(resume);
-    example.querySelector('span').textContent=resume?'继续排版':'体验示例';
-    example.querySelector('use').setAttribute('href',resume?'#icon-arrow':'#icon-play');
+    $('startJourney').querySelector('span').textContent=file || !$('result').hidden ? '继续排版' : '开始排版';
     document.querySelectorAll('[data-home]').forEach(link=>{
       if(link.tagName==='BUTTON')link.disabled=busy || chatting;
       link.inert=busy || chatting;

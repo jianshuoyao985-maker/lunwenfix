@@ -40,7 +40,7 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
-  <link rel="stylesheet" href="./styles.css?v=study-1">
+  <link rel="stylesheet" href="./styles.css?v=feedback-1">
   <script src="./config.js" defer></script>
   <script src="./jszip.min.js" defer></script>
   <script src="./rules.js?v=checkup-1" defer></script>
@@ -54,12 +54,13 @@
   <script src="./sample-doc.js" defer></script>
   <script src="./local-files.js" defer></script>
   <script src="./downloads.js?v=checkup-1" defer></script>
-  <script src="./site.js?v=study-1" defer></script>
-  <script src="./app.js?v=study-1" defer></script>
+  <script src="./site.js?v=feedback-1" defer></script>
+  <script src="./app.js?v=feedback-1" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="icon-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z" fill="currentColor" stroke-width="1"/></symbol>
+    <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
     <symbol id="icon-back" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
     <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></symbol>
     <symbol id="icon-close-nav" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
@@ -101,8 +102,9 @@
       <a href="./disclaimer.html" target="_blank" rel="noopener">免责声明</a>
     </nav>
     <div class="header-actions">
-      <button type="button" id="exampleEntry" class="button header-cta home-only" disabled>
-        <svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span>体验示例</span></button>
+      <button type="button" id="feedbackEntry" class="button header-cta home-only" aria-haspopup="dialog" aria-controls="feedbackDialog">
+        <svg class="icon" aria-hidden="true"><use href="#icon-mail"/></svg>反馈渠道
+      </button>
       <button type="button" class="button header-cta work-only" data-home>
         <svg class="icon" aria-hidden="true"><use href="#icon-back"/></svg>返回首页
       </button>
@@ -335,6 +337,30 @@
       <button id="mobileRun" class="mobile-tab mobile-tab-run" type="button" aria-label="开始格式体检" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg><span class="mobile-tab-label">体检</span></button>
       <button class="mobile-tab" type="button" data-mobile-target="result" aria-controls="result" aria-label="查看生成结果"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg><span class="mobile-tab-label">结果</span></button>
   </nav>
+
+  <dialog id="feedbackDialog" class="feedback-dialog" aria-labelledby="feedbackTitle" aria-describedby="feedbackIntro" closedby="any">
+    <div class="school-header">
+      <h2 id="feedbackTitle">反馈渠道</h2>
+      <button type="button" id="closeFeedback" aria-label="关闭反馈渠道" autofocus>
+        <svg class="icon" aria-hidden="true"><use href="#icon-close-nav"/></svg>
+      </button>
+    </div>
+    <div class="feedback-body">
+      <p id="feedbackIntro">欢迎试用论文 Fix！遇到排版问题，或有改进建议，都可以发邮件告诉我们。</p>
+      <label for="feedbackEmail">反馈邮箱</label>
+      <input id="feedbackEmail" type="text" readonly dir="ltr" spellcheck="false">
+      <div class="feedback-actions">
+        <button type="button" class="button outline" id="copyFeedback">
+          <svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>复制邮箱
+        </button>
+        <a class="button" id="writeFeedback">
+          <svg class="icon" aria-hidden="true"><use href="#icon-mail"/></svg>写邮件
+        </a>
+      </div>
+      <p id="feedbackStatus" role="status"></p>
+      <p class="small-note">建议说明使用的设备、浏览器和操作步骤。请勿附上论文原稿，截图请遮挡个人信息。</p>
+    </div>
+  </dialog>
 
   <dialog id="schoolDialog" class="school-dialog" aria-labelledby="schoolTitle">
     <div class="school-header">

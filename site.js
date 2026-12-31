@@ -64,7 +64,7 @@
     window.addEventListener('pageshow', event => {if (event.persisted) window.scrollTo(0, 0);});
   }
 
-  const nav=$('mainNav'), menu=$('toggleNav'), example=$('exampleEntry');
+  const nav=$('mainNav'), menu=$('toggleNav');
   const mobileHeader=window.matchMedia('(max-width: 880px)');
   function setMenu(open) {
     if (!menu || (menu.getAttribute('aria-expanded')==='true')===open) return;
@@ -139,10 +139,26 @@
     $('supportEntry').addEventListener('click',()=>{
       showApp();$('capabilityCard').open=true;jumpTo('capabilityCard');
     });
-    example.addEventListener('click',()=>{
-      showApp();
-      if(example.dataset.resume!=='true')$('loadSample').click();
-      else if(!$('result').hidden)jumpTo('result');
+    const feedback=$('feedbackDialog'), email=$('feedbackEmail'), status=$('feedbackStatus');
+    // Set the address and mail link together so edge HTML rewriting cannot separate them.
+    email.value='1821123540@qq.com';
+    $('writeFeedback').href='mailto:'+email.value+'?subject='+encodeURIComponent('论文 Fix 测试反馈');
+    $('feedbackEntry').addEventListener('click',()=>{
+      setMenu(false);
+      status.textContent='';
+      feedback.showModal();
+    });
+    $('closeFeedback').addEventListener('click',()=>feedback.close());
+    email.addEventListener('click',()=>email.select());
+    $('copyFeedback').addEventListener('click',async()=>{
+      try {
+        await navigator.clipboard.writeText(email.value);
+        status.textContent='邮箱地址已复制。';
+      } catch {
+        if(!feedback.open)return;
+        email.focus();email.select();
+        status.textContent='已选中邮箱地址，请长按或使用复制快捷键。';
+      }
     });
     const preview=$('formatPreview'),front=$('showPreview'),back=$('closePreview');
     function flip(open) {

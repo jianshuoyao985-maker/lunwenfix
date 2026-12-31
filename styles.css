@@ -464,9 +464,9 @@ body:not(.tool-active) .main-header .work-only, .tool-active .main-header .home-
   .art-button img, .art-hint .icon, #closePreview .icon, .landing-link .icon, .process-link, .process-link img { transition: none; }
 }
 
-/* 学校模板库 */
-html:has(.school-dialog[open]) { overflow: hidden; }
-.school-dialog {
+/* 学校模板库与反馈弹窗 */
+html:has(.school-dialog[open], .feedback-dialog[open]) { overflow: hidden; }
+.school-dialog, .feedback-dialog {
   padding: 0;
   width: min(540px, calc(100% - 28px));
   max-width: none;
@@ -480,7 +480,23 @@ html:has(.school-dialog[open]) { overflow: hidden; }
   --inset: clamp(16px, 4vw, 26px);
 }
 .school-dialog[open] { display: flex; flex-direction: column; }
-.school-dialog::backdrop { background: rgb(12 38 33 / .48); }
+.school-dialog::backdrop, .feedback-dialog::backdrop { background: rgb(12 38 33 / .48); }
+.feedback-dialog { width: min(440px, calc(100% - 28px)); }
+.feedback-body { padding: 20px var(--inset) 22px; }
+#feedbackIntro { margin: 0 0 18px; line-height: 1.75; font-size: 15px; }
+.feedback-body label { display: block; font-size: 14px; font-weight: 650; color: var(--muted); }
+#feedbackEmail {
+  width: 100%; min-height: 52px; margin: 6px 0 16px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--wash);
+  color: var(--ink); text-align: center; font-size: clamp(18px, 5vw, 22px); font-weight: 650;
+}
+.feedback-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.feedback-actions .button { border-radius: 24px; gap: 7px; padding-inline: 6px; }
+.feedback-actions .icon { width: 17px; height: 17px; }
+#writeFeedback { background: var(--ink); }
+#writeFeedback:hover { background: var(--green); }
+#feedbackStatus { color: var(--green); font-size: 14px; font-weight: 600; margin: 12px 0 0; }
+#feedbackStatus:empty { margin: 0; }
 .school-header, .school-footer, .school-name, .school-applied {
   display: flex;
   align-items: center;
