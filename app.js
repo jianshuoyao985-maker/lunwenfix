@@ -193,6 +193,16 @@
     $('useCloud').disabled = busy;
     $('keepResult').disabled = busy;
     $('loadSample').disabled = busy || chatting;
+    const example=$('exampleEntry');
+    const resume=!!file || !$('result').hidden;
+    example.disabled=!rules || busy || chatting;
+    example.dataset.resume=String(resume);
+    example.querySelector('span').textContent=resume?'继续排版':'体验示例';
+    example.querySelector('use').setAttribute('href',resume?'#icon-arrow':'#icon-play');
+    document.querySelectorAll('[data-home]').forEach(link=>{
+      if(link.tagName==='BUTTON')link.disabled=busy || chatting;
+      link.inert=busy || chatting;
+    });
     document.querySelectorAll('.chip').forEach(n => n.disabled = busy || chatting);
   }
   function status(text, error = false) {$('status').textContent = text; $('status').classList.toggle('error', error);}
@@ -428,7 +438,7 @@
       if (!window.LunwenSample) throw new Error('示例文档组件未加载，请刷新页面后重试。');
       const sample = await window.LunwenSample.create();
       chooseFile(sample, {sample:true});
-      $('message').focus();
+      if (!$('appView').hidden) $('dropZone').scrollIntoView({block:'nearest'});
     } catch (error) {
       $('uploadError').textContent = friendlyError(error);
     }
@@ -623,10 +633,11 @@
     modeUI(); restoreChat();
     try {
       const result = await window.LunwenLocalFiles.latest();
-      if (result) {
+      if (result && !file && !busy) {
         $('keepResult').checked = true;
         window.LunwenDownloads.renderLocal($('result'), result, {persisted:true, rules});
         status('已恢复本浏览器中上次生成的文件。');
+        controls();
       }
     } catch (_) {}
   }
