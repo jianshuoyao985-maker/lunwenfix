@@ -20,7 +20,7 @@ globalThis.LunwenRules = (() => {
     sections.reference.hanging=2;
     sections.reference.align='left'; sections.caption.align='center';
     Object.assign(sections.table,{enabled:false,align:'left'}); Object.assign(sections.keyword,{first_line:0,align:'left'});
-    return {mode:'selected',selected:{},sections,page:{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17}};
+    return {mode:'selected',selected:{},sections,page:{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17,header_cm:null,footer_cm:null,gutter_cm:null}};
   }
   // Preserve the old full-document behavior for saved settings and shared links.
   function upgrade(value) {
@@ -46,6 +46,8 @@ globalThis.LunwenRules = (() => {
   }
   function validate(value) {
     value=upgrade(value);
+    if (value?.page && typeof value.page==='object' && !Array.isArray(value.page))
+      value={...value,page:{header_cm:null,footer_cm:null,gutter_cm:null,...value.page}};
     const template = defaults();
     const sameKeys = (a,b) => a && typeof a==='object' && !Array.isArray(a) &&
       Object.keys(a).length===Object.keys(b).length && Object.keys(b).every(key=>Object.hasOwn(a,key));
@@ -66,6 +68,7 @@ globalThis.LunwenRules = (() => {
       if (!sameKeys(style.line,{mode:1,value:1}) || !['multiple','exact','atLeast'].includes(style.line.mode)) throw new Error('行距配置无效。');
       bound(style.line.value,style.line.mode==='multiple'?0.5:5,style.line.mode==='multiple'?5:100,'行距');
     }
+    for (const k of ['header_cm','footer_cm','gutter_cm']) if (value.page[k]!==null) bound(value.page[k],0,6,'页眉、页脚距离或装订线');
     if (!['keep','A4'].includes(value.page.paper)) throw new Error('纸张配置无效。');
     for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) if (value.page[k]!==null) bound(value.page[k],0.5,6,'页边距');
     return copy(value);
@@ -144,6 +147,10 @@ globalThis.LunwenRules = (() => {
     const unit='(\\d+(?:\\.\\d+)?)\\s*(厘米|公分|cm|毫米|mm|英寸|inch)';
     const cm = m => Number(m[1])*(/^(毫米|mm)$/i.test(m[2])?0.1:/^(英寸|inch)$/i.test(m[2])?2.54:1);
     if ((m=text.match(new RegExp('(?:页边距|四周|四边|边距)(?:全部|统一|都|均|为|是|设为|改为|改成|[:\\s])*'+unit,'i')))) for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) patch[k]=cm(m);
+    for (const [word,key] of [['页眉(?:距离?|到|离)?(?:页面?)?(?:顶端|顶部|上边缘)?','header_cm'],['页脚(?:距离?|到|离)?(?:页面?)?(?:底端|底部|下边缘)?','footer_cm'],['装订线(?:宽度)?','gutter_cm']]) {
+      const match=text.match(new RegExp(word+'(?:为|设为|改为|[:\\s])*'+unit,'i'));
+      if(match)patch[key]=Math.round(cm(match)*1000)/1000;
+    }
     for (const [word,keys] of [['上下',['top_cm','bottom_cm']],['左右',['left_cm','right_cm']],['上',['top_cm']],['下',['bottom_cm']],['左',['left_cm']],['右',['right_cm']]]) {
       if ((m=text.match(new RegExp(word+'(?:侧|边距|边)?(?:各|分别|都是|均为|为|是|改为|改成|设为|[:\\s])*'+unit,'i')))) for (const k of keys) patch[k]=cm(m);
     }
@@ -162,7 +169,7 @@ globalThis.LunwenRules = (() => {
     if ('space_after' in s) values.push('段后 '+s.space_after+' 磅');
     if ('bold' in s) values.push(s.bold?'加粗':'不加粗');
     if (s.paper) values.push(s.paper);
-    for (const [k,label] of [['top_cm','上'],['bottom_cm','下'],['left_cm','左'],['right_cm','右']]) {
+    for (const [k,label] of [['top_cm','上'],['bottom_cm','下'],['left_cm','左'],['right_cm','右'],['header_cm','页眉距顶端'],['footer_cm','页脚距底端'],['gutter_cm','装订线']]) {
       if (k in s) values.push(label+' '+s[k]+' cm');
     }
     return values.join('，')||'保留原格式';
@@ -207,6 +214,7 @@ globalThis.LunwenRules = (() => {
     [...text.split(/[,;。\n]+/).entries()].forEach(([clauseIndex,rawClause])=>{
       const clause=rawClause.trim();
       if (!clause || /^\s*(?:其他|其它|其余).*(?:不变|原样|不动)\s*$/.test(clause)) return;
+      if (/^(?:页眉|页脚|装订线)/.test(clause) && Object.keys(pageProperties(clause)).some(k=>['header_cm','footer_cm','gutter_cm'].includes(k)) && !/页码|字体|奇偶|加粗|居中/.test(clause)) return;
       const baseSize=()=>(result.sections[scopes[0]]||result.sections.body).size;
       const gb=/GB\s*\/?\s*T\s*7714|GB\s*7714|国标\s*7714/i.test(clause);
       if (gb) {

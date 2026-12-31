@@ -117,3 +117,15 @@ test('跨标签页编辑和删除时发现冲突，不静默覆盖',()=>{
   assert.throws(()=>store.save(draft,updated),/其他页面/);
   assert.equal(store.list().items.length,0);
 });
+
+test('手动覆盖和清空单项不影响全篇模式下的其他值，也不修改来源模板',()=>{
+  const orig=schools[0].create();
+  const out=personal.adjust(orig,{body:{font:'楷体',line:null},page:{footer_cm:1.2},table:{size:11}});
+  assert.equal(out.mode,'selected');
+  assert.equal(engine.effective(out,'body').font,'楷体');
+  assert.ok(!('line' in engine.effective(out,'body')));
+  assert.deepEqual(engine.effective(out,'table'),{size:11});
+  assert.equal(engine.effective(out,'page').footer_cm,1.2);
+  assert.deepEqual(engine.effective(out,'reference'),engine.effective(orig,'reference'));
+  assert.deepEqual(orig,schools[0].create());
+});

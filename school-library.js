@@ -9,6 +9,10 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   const name=$('customSchoolName'), variant=$('customSchoolVariant');
   const buttons=document.querySelectorAll('[data-school-library]');
   let catalog=[], previous=null, bases=new Map(), mode='browse', readSerial=0;
+  const manual=window.LunwenTemplateFields(()=>{
+    $('acceptSchoolWarnings').checked=false;
+    renderDraft();
+  });
   const find=id=>catalog.find(item=>item.id===id);
   const current=()=>find(picker.value);
   const label=personal.displayName;
@@ -44,7 +48,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     $('schoolRemove').hidden=next!=='remove';
     $('schoolApplyBar').hidden=next!=='browse';
     $('schoolEditBar').hidden=next==='browse';
-    $('saveSchool').hidden=next!=='edit';
+    $('useDraft').hidden=$('saveSchool').hidden=next!=='edit';
     $('confirmRemoveSchool').hidden=next!=='remove';
     $('schoolEditNote').hidden=next!=='edit';
     content.scrollTop=0;
@@ -98,6 +102,8 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     previous=null;
     bases.clear();
     form.reset();
+    manual.reset();
+    $('guidelineStatus').hidden=true;
     $('schoolFormError').hidden=true;
     $('schoolReview').hidden=true;
     $('schoolUnrecognized').replaceChildren();
@@ -135,7 +141,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     }
     error.scrollIntoView({block:'nearest'});
   }
-  function renderDraft() {
+  function renderDraft(refreshFields=false) {
     const previewList=$('schoolPreview');
     const blank=source.value==='blank';
     if (!$('chooseSchoolWord').disabled) wordFeedback(source.value==='word'
@@ -153,6 +159,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     showError();
     try {
       const draft=personal.compile(bases.get(source.value),text.value);
+      draft.rules=manual.apply(draft.rules,refreshFields);
       const active=activeRows(draft.rules);
       $('schoolPreviewCount').textContent=active.length
         ? scope(draft.rules)+' · '+active.length+' 类格式'
@@ -190,15 +197,16 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     addBase('blank','从空白开始 · 仅修改指定项',engine.defaults());
     if (activeRows(working).length) addBase('current','工作台当前设置 · '+scope(working),working);
     if (!initial) addBase('copy','复制「'+label(selected)+'」',selected.create());
-    source.value=initial?'saved':action==='current'?'current':'blank';
-    renderDraft();
+    source.value=initial?'saved':action==='current' && bases.has('current')?'current':'blank';
+    renderDraft(true);
     name.focus({preventScroll:true});
   }
-  function save(event) {
+  function save(event,once=false) {
     event.preventDefault();
     if ($('saveSchool').disabled) return;
     const draft=renderDraft();
-    if (!name.value.trim()) return showError('请填写学校名称。',name);
+    if (!once && !name.value.trim()) return showError('请填写学校名称。',name);
+    if (draft.error && manual.focusError()) return;
     if (draft.error) return showError(draft.error.message,text);
     if (!activeRows(draft.rules).length) return showError('请至少设置一项需要调整的格式。',text);
     if (draft.warnings.length && !$('acceptSchoolWarnings').checked) {
@@ -206,6 +214,11 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
       return;
     }
     try {
+      if (once) {
+        modal.close();
+        onApply({id:null,name:'本次格式设置',temporary:true,create:()=>draft.rules});
+        return;
+      }
       const item=store.save({name:name.value,variant:variant.value,rules:draft.rules},previous);
       browse(item.id,'已保存到此浏览器，点击下方按钮即可应用。');
       onCatalogChange();
@@ -216,7 +229,8 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   }
   function setReading(reading) {
     $('chooseSchoolWord').disabled=reading;
-    $('saveSchool').disabled=reading;
+    $('useDraft').disabled=$('chooseGuidelines').disabled=$('saveSchool').disabled=reading;
+    text.disabled=reading;
     source.disabled=reading;
   }
   function wordFeedback(message='',error=false) {
@@ -224,6 +238,27 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     note.hidden=!message;
     note.textContent=message;
     note.classList.toggle('is-error',error);
+  }
+  async function readGuidelines() {
+    const input=$('guidelineFile'), file=input.files[0], note=$('guidelineStatus');
+    input.value='';
+    if(!file)return;
+    const serial=++readSerial;
+    setReading(true);
+    note.hidden=false;note.classList.remove('is-error');
+    note.textContent='正在本机读取规范文字…';
+    try {
+      const raw=await window.LunwenFormatter.readGuidelines(file);
+      if (serial!==readSerial || !modal.open || mode!=='edit')return;
+      const joined=[text.value.trim(),raw].filter(Boolean).join('\n');
+      if(joined.length>6000)throw new Error('合并后超过 6000 字，请删减已有内容或只粘贴相关段落。');
+      text.value=joined;
+      recompute();
+      note.textContent='已追加 '+raw.length+' 字。请核对文字、未识别项和格式预览，图片中的文字未读取。';
+    } catch(error) {
+      if(serial!==readSerial)return;
+      note.classList.add('is-error');note.textContent=error.message;
+    } finally {if(serial===readSerial)setReading(false);}
   }
   async function readWord() {
     const file=$('schoolWord').files[0];
@@ -284,6 +319,14 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     }
   }
   for (const button of buttons) button.addEventListener('click',()=>open());
+  $('openStandard').addEventListener('click',()=>{
+    open(true);
+    $('schoolTitle').textContent='导入规范与手动设置';
+    $('chooseGuidelines').focus({preventScroll:true});
+  });
+  $('useDraft').addEventListener('click',event=>save(event,true));
+  $('chooseGuidelines').addEventListener('click',()=>$('guidelineFile').click());
+  $('guidelineFile').addEventListener('change',readGuidelines);
   $('saveCurrentTemplate').addEventListener('click',()=>open(true));
   $('closeSchool').addEventListener('click',()=>modal.close());
   modal.addEventListener('close',()=>{if (!modal.open) clearDraft();});
@@ -306,7 +349,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     browse(picker.value);
     $('addSchool').focus({preventScroll:true});
   });
-  const recompute=()=>{$('acceptSchoolWarnings').checked=false;renderDraft();};
+  const recompute=()=>{$('acceptSchoolWarnings').checked=false;renderDraft(true);};
   for (const field of [name,variant]) field.addEventListener('input',()=>{
     if (field.hasAttribute('aria-invalid')) showError();
   });
@@ -334,6 +377,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
         button.hidden=!modal.showModal;
         button.disabled=disabled;
       }
+      $('openStandard').disabled=disabled || !modal.showModal;
       $('saveCurrentTemplate').hidden=!canSave || !modal.showModal;
       $('saveCurrentTemplate').disabled=disabled;
     }

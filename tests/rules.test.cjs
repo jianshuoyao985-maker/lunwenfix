@@ -20,7 +20,7 @@ test('上海师范大学参考模板保留首版排版参数，支持继续修�
   assert.deepEqual(template.sections.body.line,{mode:'multiple',value:1.5});
   assert.equal(template.sections.body.first_line,2);
   assert.deepEqual([1,2,3].map(n=>template.sections['heading'+n].size),[16,14,12]);
-  assert.deepEqual(template.page,{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17});
+  assert.deepEqual(template.page,{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17,header_cm:null,footer_cm:null,gutter_cm:null});
   const changed=R.parse('正文改为楷体',template).rules;
   assert.equal(R.effective(changed,'body').font,'楷体');
   assert.equal(R.effective(changed,'heading1').size,16);
@@ -84,4 +84,15 @@ test('旧版分享链接保持全篇模式，新版保留精确范围', () => {
   assert.deepEqual(R.validate(JSON.parse(JSON.stringify(current))),current);
   current.selected.caption.push('unexpected');
   assert.throws(()=>R.validate(current));
+});
+
+test('页眉页脚距离、装订线与旧模板兼容，不调整内容',()=>{
+  const old=R.defaults();
+  for(const key of ['header_cm','footer_cm','gutter_cm'])delete old.page[key];
+  assert.deepEqual(R.validate(old),R.defaults());
+  const response=R.parse('页眉距顶端1.5厘米，页脚距底端18毫米，装订线0.5厘米',old);
+  assert.deepEqual(R.effective(response.rules,'page'),{header_cm:1.5,footer_cm:1.8,gutter_cm:0.5});
+  assert.equal(response.warnings.length,0);
+  assert.throws(()=>R.parse('装订线7厘米',old));
+  assert.ok(R.parse('页脚居中',old).warnings.length);
 });

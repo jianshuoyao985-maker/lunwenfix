@@ -21,6 +21,15 @@ window.LunwenDownloads = (() => {
         if (count>0) skipped.push([reason+' · '+count+' 段']);
       }
     }
+    if (report?.audit) {
+      const groups=new Map();
+      for(const r of report.audit.changes) {
+        const key=r.group+' · '+r.title;
+        groups.set(key,(groups.get(key)||0)+1);
+      }
+      for(const [title,count] of groups)adjusted.push([title+' · '+count+' 项']);
+      return {adjusted,skipped};
+    }
     if (!report?.formatted) return {adjusted,skipped};
     let rows=[];
     try {rows=window.LunwenRules.summary(window.LunwenRules.validate(report.rules));}
@@ -81,7 +90,7 @@ window.LunwenDownloads = (() => {
         ['自动目录'], ['分节符与页码'], ['复杂表格内部格式'], ['学校特殊格式要求']
       ])
     );
-    details.append(heading, groups, el('p', '统计按实际应用规则的段落和分节计算，原本符合要求的段落也会计入。本清单为格式处理范围说明，最终效果请以实际文档为准。', 'checklist-note'));
+    details.append(heading, groups, el('p', report?.audit?'仅统计本次选中并写入的格式项。最终效果请以实际文档为准。':'统计按实际应用规则的段落和分节计算，原本符合要求的段落也会计入。本清单为格式处理范围说明，最终效果请以实际文档为准。', 'checklist-note'));
     return details;
   }
   async function copy(text, input, feedback, success='已复制取件链接。在其他浏览器粘贴打开，即可继续下载。') {
@@ -171,7 +180,7 @@ window.LunwenDownloads = (() => {
     releaseLocal();container.replaceChildren();container.hidden=false;
     const count=Object.values(result.report.formatted).reduce((a,b)=>a+b,0);
     const countLabel=[count&&count+' 段',result.report.pageSections&&result.report.pageSections+' 节页面设置'].filter(Boolean).join('、');
-    const head=el('div',null,'result-head'),title=el('div'),h=el('h2',countLabel?'已处理 '+countLabel:'未匹配到可处理的格式项');h.id='resultTitle';
+    const head=el('div',null,'result-head'),title=el('div'),h=el('h2',result.report.audit?'已处理 '+result.report.audit.changes.length+' 项格式':countLabel?'已处理 '+countLabel:'未匹配到可处理的格式项');h.id='resultTitle';
     title.append(h,el('p',result.original_name));
     head.append(el('span',countLabel?'✓':'ⓘ','success-icon'),title);
     const jump=el('button','前往下载','text-button result-jump');
@@ -184,6 +193,7 @@ window.LunwenDownloads = (() => {
     const help=el('div',null,'wechat-help');
     help.append(el('strong',/MicroMessenger/i.test(navigator.userAgent)?'当前在微信中打开':'在手机上保存文件'));
     help.append(el('span','点击下载 Word，或使用可用的系统保存 / 分享入口。如果当前浏览器拦截下载，可复制下方“网址与格式”到系统浏览器，重新选择论文并生成。网址只携带格式设置，不包含文件；换浏览器后本机文件不会自动转移。'));
+    if(result.report.audit)window.LunwenAuditUI.comparison(container,result.report.audit,result.original_name);
     container.append(help, formatChecklist(result.report));
     const actions=el('div',null,'download-actions'),feedback=el('p','','download-feedback');feedback.setAttribute('role','status');
     const a=el('a','下载 Word 文档 ↓','button');a.href=blobUrl(result.blob);a.download=result.name;
@@ -208,7 +218,7 @@ window.LunwenDownloads = (() => {
     if(rules) {
       const linkBox=el('div',null,'download-link-box'),input=el('input');input.readOnly=true;input.setAttribute('aria-label','网址与格式');
       const data=new TextEncoder().encode(JSON.stringify(rules));
-      const site=new URL(location.pathname,location.origin);site.hash='format='+btoa(Array.from(data,b=>String.fromCharCode(b)).join(''));input.value=site.href;
+      const site=new URL(location.pathname,location.href);site.hash='format='+btoa(Array.from(data,b=>String.fromCharCode(b)).join(''));input.value=site.href;
       const copyButton=el('button','复制网址与格式','button outline');copyButton.type='button';
       copyButton.addEventListener('click',()=>copy(input.value,input,feedback,'已复制网址与格式。请在系统浏览器打开后重新选择论文，文件不会随链接传递。'));
       linkBox.append(input,copyButton);container.append(linkBox);
@@ -216,5 +226,5 @@ window.LunwenDownloads = (() => {
     container.append(feedback,el('p','✓ 正文内容结构校验通过。','download-detail'));
     for(const note of result.report.notes.slice(1))container.append(el('p',note,'small-note'));
   }
-  return {render,renderLocal,el,url};
+  return {render,renderLocal,el,url,releaseLocal};
 })();

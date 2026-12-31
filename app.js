@@ -77,6 +77,13 @@
     onApply:applySchool,
     onCatalogChange:()=>{if(rules) paintSchool();}
   });
+  const auditUI=window.LunwenAuditUI.mount($('auditPanel'),(selection,report)=>generate(selection,report));
+  function discardResult() {
+    auditUI.clear();
+    window.LunwenDownloads.releaseLocal();
+    $('result').hidden=true;
+    $('result').replaceChildren();
+  }
   const snapshotRules = () => ({rules,rows,context,schoolId,conversation:conversation.slice()});
   function pushHistory() {
     history.push(snapshotRules());
@@ -88,7 +95,7 @@
     history.push({...snapshotRules(),appliedSchool:school.id});
     rules=next; schoolId=school.id; context=['body']; rows=engine.summary(rules);
     const title=window.LunwenPersonalTemplates.displayName(school);
-    conversation.push({role:'assistant',text:'已应用「'+title+'」'+(school.personal?'个人模板':'参考模板')+'。可以继续补充学院要求，或直接核对格式并生成。'});
+    conversation.push({role:'assistant',text:'已应用「'+title+'」'+(school.temporary?'':school.personal?'个人模板':'参考模板')+'。可以继续补充学院要求，或直接核对格式并生成。'});
     if ($('appView').hidden) $('startJourney').click();
     paintChat(); paintRules(); controls(); saveChat();
     if (!$('result').hidden) status('已更换模板，请重新生成文件。');
@@ -172,6 +179,8 @@
     library.setDisabled(!rules || busy || chatting,rows.some(row=>row.active));
     $('undoSchool').disabled=busy || chatting;
     $('run').disabled = !file || !rules || busy || chatting || (cloud && !backendReady);
+    $('inspect').disabled=$('run').disabled || cloud;
+    auditUI.setBusy(busy || chatting);
     $('formatMode').disabled = !rules || busy || chatting;
     document.querySelectorAll('#ruleSummary select').forEach(n=>n.disabled=busy||chatting);
     $('send').disabled = !rules || busy || chatting;
@@ -231,7 +240,7 @@
   }
   function paintChat() {
     $('messages').replaceChildren();
-    message('assistant', '你好，把学校的格式要求发给我就好。\n文档默认只在当前浏览器内处理，不会上传。我会列出识别到的设置，你可以接着补充，或撤回上一轮。页眉页脚、目录、封面、公式等请自行核对。');
+    message('assistant', '你好，把学校的格式要求发给我就好。\n文档默认只在当前浏览器内处理，不会上传。我会列出识别到的设置，你可以接着补充，或撤回上一轮。可体检并修复格式差异。页眉页脚内容、目录、封面和公式请人工核对。');
     for (const m of conversation) message(m.role, m.text, m.changes, m.warnings);
   }
   function paintSchool() {
@@ -253,6 +262,7 @@
     $('summaryNote').textContent=attached && !selected?'基于「'+school.name+'」的设置全篇排版。':summary;
   }
   function paintRules(changed = []) {
+    auditUI.clear();
     $('ruleSummary').replaceChildren();
     const selected=rules.mode==='selected';
     paintSchool();
@@ -364,6 +374,7 @@
     paintChat(); paintRules(); controls(); saveChat();
   });
   function rejectFile(text) {
+    discardResult();
     file = null;
     $('file').value = '';
     $('fileName').textContent = '重新选择论文';
@@ -379,6 +390,7 @@
     if (!cloudMode() && !/\.docx$/i.test(selected.name)) {rejectFile('请先用 Word / WPS 把旧版 .doc 另存为 .docx，再上传。'); return;}
     if (!selected.size || selected.size > maxMB*1024*1024) {rejectFile('请选择非空且不超过 ' + maxMB + ' MB 的文件。'); return;}
     uploadError('');
+    discardResult();
     file = selected;
     const mb = file.size/1024/1024;
     const sizeLabel = mb >= 1 ? mb.toFixed(2) + ' MB' : Math.max(1, Math.round(file.size/1024)) + ' KB';
@@ -461,7 +473,26 @@
     storage.set('lunwenfix-v3-job', job); resumeNotice(job, '论文已上传，处理结果可从此处取回。');
     await pollJob(data.token);
   }
-  $('run').addEventListener('click', async () => {
+  $('inspect').addEventListener('click',async()=>{
+    if (!file || busy || chatting || cloudMode())return;
+    if ($('message').value.trim() && !(await sendMessage())) {
+      status('部分要求未识别，请核对后再次体检。',true);
+      return;
+    }
+    busy=true;controls();$('inspect').textContent='正在体检…';
+    try {
+      const report=await window.LunwenFormatter.inspect(file,rules,progress);
+      auditUI.render(report,file.name);
+      status('体检完成。发现 '+report.counts.issue+' 项明确差异。');
+    } catch(error) {auditUI.clear();status(friendlyError(error),true);}
+    finally {busy=false;$('progress').hidden=true;$('inspect').textContent='开始格式体检';controls();}
+  });
+  $('run').addEventListener('click',()=>generate());
+  async function generate(selection=null,report=null) {
+    if(selection && (report!==auditUI.current || cloudMode()))return;
+    if(selection && $('message').value.trim()) {
+      $('repairStatus').textContent='有尚未发送的要求，请先发送并重新体检，或清空输入框。';return;
+    }
     if (!file || busy || chatting) return;
     if ($('message').value.trim() && !(await sendMessage())) {
       if (!$('message').value.trim()) {
@@ -470,7 +501,7 @@
       }
       return;
     }
-    if (!backendReady && !rows.some(row=>row.active)) {
+    if (!selection && !backendReady && !rows.some(row=>row.active)) {
       status('还没有指定要修改的格式。请先发送要求、选择预设或切换到全篇统一排版。',true);
       $('formatMode').scrollIntoView({block:'center'});
       return;
@@ -486,7 +517,18 @@
       if (cloudMode()) {
         await cloudGenerate();
       } else {
-        const result = await window.LunwenFormatter.format(file, rules, progress);
+        const update=(message,value)=>{
+          progress(message,value);
+          if(selection && $('repairStatus'))$('repairStatus').textContent=message+' '+Math.round(value)+'%';
+        };
+        const result=await window.LunwenFormatter.format(file,rules,selection?
+          (msg,value)=>update(msg,value*0.7):progress,selection);
+        if(selection) {
+          const output=new File([result.blob],result.name,{type:result.blob.type});
+          const after=await window.LunwenFormatter.inspect(output,rules,(_,value)=>update('正在复检新文件…',70+value*0.3));
+          result.report.audit=window.LunwenAudit.compareReports(report,after,selection);
+          $('repairStatus').textContent='已生成新文件并复检。上方仍为原稿体检结果，再次修复会从原稿开始。';
+        }
         let persisted = false, saveFailed = false;
         if ($('keepResult').checked) {
           try {await window.LunwenLocalFiles.save({...result, opt_in:true}); persisted = true;} catch (_) {persisted = false; saveFailed = true;}
@@ -502,6 +544,7 @@
       }
     } catch (error) {
       const text = friendlyError(error);
+      if(selection && $('repairStatus'))$('repairStatus').textContent=text;
       status(text, true);
       if (/内存不足/.test(text)) {
         $('largeFileHint').hidden = false;
@@ -509,8 +552,9 @@
       }
     }
     finally {window.clearTimeout(slowTimer); busy = false; $('progress').hidden = true; $('progress').value = 0; $('runLabel').textContent = '生成排版文件'; controls();}
-  });
+  }
   $('useCloud').addEventListener('change', () => {
+    auditUI.clear();
     if (file && !cloudMode() && !/\.docx$/i.test(file.name)) {
       file = null; $('file').value = ''; $('fileName').textContent = '请重新选择 .docx 文件'; $('fileMeta').textContent = '本机处理仅支持 .docx';
     }

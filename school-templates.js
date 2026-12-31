@@ -21,7 +21,7 @@ globalThis.LunwenSchools = (() => {
         reference:small({align:'left', hanging:2}), caption:small(), tableCaption:small(),
         keyword:paragraph({align:'left', first_line:0}), table:small({enabled:false, align:'left'})
       },
-      page:{paper:'keep', top_cm:2.54, bottom_cm:2.54, left_cm:3.17, right_cm:3.17}
+      page:{paper:'keep', top_cm:2.54, bottom_cm:2.54, left_cm:3.17, right_cm:3.17, header_cm:null, footer_cm:null, gutter_cm:null}
     };
   }
 

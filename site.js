@@ -88,9 +88,13 @@
       window.addEventListener('pageshow', requestDock);
     }
     const buttons = Array.from(mobileTabs.querySelectorAll('[data-mobile-target]'));
-    const mobileRun = $('mobileRun'), run = $('run');
+    const mobileRun = $('mobileRun'), run = $('inspect') || $('run');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const setActive = targetId => {
+      if (mobileRun) {
+        if (targetId==='auditPanel')mobileRun.setAttribute('aria-current','true');
+        else mobileRun.removeAttribute('aria-current');
+      }
       buttons.forEach(button => {
         const active = button.dataset.mobileTarget === targetId;
         button.classList.toggle('is-active', active);
@@ -126,14 +130,18 @@
     if (mobileRun && run) {
       const syncRun = () => {
         mobileRun.disabled = run.disabled;
-        const busy = /正在整理/.test(run.textContent);
+        const busy = /正在整理|正在体检/.test(run.textContent);
         const label = mobileRun.querySelector('.mobile-tab-label');
-        if (label) label.textContent = busy ? '处理中' : '生成';
+        if (label) label.textContent = busy ? '处理中' : run.id==='inspect'?'体检':'生成';
         mobileRun.classList.toggle('is-active', busy);
       };
       new MutationObserver(syncRun).observe(run, {attributes:true, childList:true, subtree:true, characterData:true});
       syncRun();
-      mobileRun.addEventListener('click', () => { if (!mobileRun.disabled) run.click(); });
+      mobileRun.addEventListener('click', () => {
+        if(mobileRun.disabled)return;
+        if($('auditPanel') && !$('auditPanel').hidden && !$('message').value.trim())go('auditPanel');
+        else run.click();
+      });
     }
     const result = $('result');
     if (result) new MutationObserver(() => {if (!result.hidden) setActive('result');}).observe(result, {attributes:true, attributeFilter:['hidden']});

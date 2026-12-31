@@ -70,6 +70,7 @@ window.LunwenFormatter = (() => {
   }
   function stylesIndex(text) {
     if(!text)return new Map();const doc=xml(text),styles=new Map();
+    styles.defaults=direct(doc.documentElement,'docDefaults');
     for(const s of all(doc,'style')) styles.set(attr(s,'styleId'),{node:s,name:attr(direct(s,'name'),'val')||'',base:attr(direct(s,'basedOn'),'val'),outline:attr(direct(direct(s,'pPr'),'outlineLvl'),'val'),numbered:!!direct(direct(s,'pPr'),'numPr')});
     return styles;
   }
@@ -309,10 +310,11 @@ window.LunwenFormatter = (() => {
     }
     const sections=all(body,'sectPr').filter(s=>!ancestor(s,'sectPrChange')&&!ancestor(s,'pPrChange'));
     const page={};
-    for(const side of ['top','bottom','left','right']) {
-      const values=sections.map(s=>Number(attr(direct(s,'pgMar'),side)));
+    for(const side of sides) {
+      const values=sections.map(s=>Number(attr(direct(s,'pgMar'),side)??NaN));
+      const min=['header','footer','gutter'].includes(side)?0:0.5;
       const cm=Math.round(values[0]*2.54/1440*100)/100;
-      if(cm>=0.5 && cm<=6 && values.every(v=>v===values[0]))page[side+'_cm']=cm;
+      if(cm>=min && cm<=6 && values.every(v=>v===values[0]))page[side+'_cm']=cm;
     }
     if(sections.length && sections.every(s=>{
       const size=direct(s,'pgSz'), w=Number(attr(size,'w')),h=Number(attr(size,'h'));
@@ -322,21 +324,72 @@ window.LunwenFormatter = (() => {
     if(!engine.summary(rules).some(row=>row.active))throw new Error('未找到明确的正文、标题或页面设置，请直接粘贴学校的格式要求。');
     return engine.validate(rules);
   }
-  async function format(file,inputRules,onProgress=()=>{}) {
+  // School specifications describe rules in text, unlike a specimen's own styles.
+  async function readGuidelines(file) {
+    let raw='';
+    if(/\.txt$/i.test(file.name)) {
+      if(file.size>128*1024)throw new Error('文本过长，请只粘贴相关规范，最多 6000 字。');
+      try {raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
+      catch {throw new Error('请将规范另存为 UTF-8 文本后再试。');}
+    } else if(/\.docx$/i.test(file.name)) {
+      const {body}=await readDocument(file);
+      const lines=[];
+      let lastRow,fieldDepth=0;
+      for(const p of all(body,'p')) {
+        const fields=all(p,'fldChar'),skip=fieldDepth || fields.length;
+        for(const f of fields)fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
+        if(skip || ancestor(p,'del') || ancestor(p,'txbxContent') || all(p,'fldSimple').length ||
+           /^TOC/i.test(attr(direct(direct(p,'pPr'),'pStyle'),'val')||''))continue;
+        const line=all(p,'t').filter(t=>ancestor(t,'p')===p && !ancestor(t,'del')).map(t=>t.textContent).join('').trim();
+        if(!line)continue;
+        const row=ancestor(p,'tr');
+        if(row && row===lastRow)lines[lines.length-1]+=' '+line;
+        else lines.push(line);
+        lastRow=row;
+      }
+      raw=lines.join('\n');
+    } else throw new Error('请选择 .docx 规范文件或 UTF-8 .txt 文本。');
+    raw=raw.replace(/\r\n?/g,'\n').trim();
+    if(!raw || /[\u0000-\u0008]/.test(raw))throw new Error('未读到可用的规范文字，请复制文字后粘贴。');
+    if(raw.length>6000)throw new Error('规范超过 6000 字，请只粘贴与排版要求有关的段落。');
+    return raw;
+  }
+
+  // Optional pagination hints: only the paragraph property is changed. Drawings,
+  // image anchors, table geometry and field codes are never rewritten.
+  const WP='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+  function linkedLayout(p,i,plain,field,pageBreak) {
+    if(field || pageBreak || ancestor(p,'tc') || ancestor(p,'txbxContent') || direct(direct(p,'pPr'),'sectPr') ||
+      ['ins','del','object','pict'].some(k=>all(p,k).length) || all(p,'oMath',M).length)return null;
+    const next=p.nextElementSibling;
+    if(next?.namespaceURI!==W)return null;
+    if(!plain[i] && next.localName==='p' && /^(图|Fig(?:ure)?\.?)\s*\d+/i.test(plain[i+1]||'') &&
+       all(p,'drawing').length===1 && all(p,'inline',WP).length===1 && !all(p,'anchor',WP).length)
+      return '图片与图题';
+    if(next.localName==='tbl' && plain[i].length<140 && !all(p,'drawing').length &&
+       /^(?:表|Table)\s*\d+/i.test(plain[i]) && !/[。！？；]$/.test(plain[i]))return '表题与表格';
+    return null;
+  }
+  const sides=['top','bottom','left','right','header','footer','gutter'];
+  // The same walk classifies and protects paragraphs for both inspection and editing.
+  async function processDocument(file,inputRules,onProgress=()=>{},selection=null,inspectOnly=false) {
     const rules=window.LunwenRules.validate(inputRules);
     const {zip,doc,root,body}=await readDocument(file,onProgress);
-    const before=fingerprint(root),styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
+    const before=inspectOnly?null:fingerprint(root),styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
     const patches=Object.fromEntries(Object.keys(rules.sections).map(k=>[k,window.LunwenRules.effective(rules,k)]));
     const page=window.LunwenRules.effective(rules,'page');
     const formatted={},preserved={},count=(obj,key)=>obj[key]=(obj[key]||0)+1;
     const paragraphs=all(body,'p');
     const textOf=p=>all(p,'t').filter(t=>ancestor(t,'p')===p).map(t=>t.textContent).join('').trim();
     const plain=paragraphs.map(textOf),coverEnd=coverBoundary(plain);
+    const sections=all(body,'sectPr').filter(s=>!ancestor(s,'sectPrChange')&&!ancestor(s,'pPrChange'));
+    const audit=inspectOnly?window.LunwenAudit.create({all,direct,ancestor,attr,readProperties,M,styles,sections,paragraphs,plain,body,coverEnd,page,rules}):null;
+    const selected=(prefix,patch)=>selection ? Object.fromEntries(Object.entries(patch).filter(([key])=>selection.has(prefix+':'+key))) : patch;
     let region='body',fieldDepth=0;
     for(let i=0;i<paragraphs.length;i++) {
-      if(i%25===0){
+      if(i%80===0){
         const percent=20+Math.round(i/Math.max(1,paragraphs.length)*62);
-        onProgress('正在整理第 '+(i+1)+' / '+paragraphs.length+' 段…',percent);
+        onProgress((inspectOnly?'正在检查第 ':'正在整理第 ')+(i+1)+' / '+paragraphs.length+' 段…',percent);
         await new Promise(r=>setTimeout(r,0)); // 让出主线程，降低浏览器卡顿
       }
       const p=paragraphs[i],text=plain[i];
@@ -344,6 +397,18 @@ window.LunwenFormatter = (() => {
       for(const f of fields)fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
       const pageBreak=all(p,'br').some(br=>attr(br,'type')==='page');
       const objectParagraph=isField||['drawing','pict','object','ins','del'].some(k=>all(p,k).length)||all(p,'oMath',M).length||all(p,'oMathPara',M).length||ancestor(p,'txbxContent');
+      audit?.observe(p,i,isField,pageBreak);
+      const linkId='p'+i+':keepNext';
+      let linked=false;
+      if(i>=coverEnd && (audit || selection?.has(linkId)) && (!text || (p.nextElementSibling?.localName==='tbl' && styleInfo(p,styles).kind!=='protected'))) {
+        const link=linkedLayout(p,i,plain,isField,pageBreak);
+        if(link && audit)audit.linked(p,i,linkId,link);
+        if(link && selection?.has(linkId)) {
+          set(ensure(ensure(p,'pPr'),'keepNext'),{val:'1'});
+          linked=true;
+          if(!text){count(formatted,'imageLayout');continue;}
+        }
+      }
       if(!text){
         if(objectParagraph) count(preserved,'图片、公式或域段落');
         else count(preserved,pageBreak?'分页符':'空段');
@@ -367,21 +432,31 @@ window.LunwenFormatter = (() => {
         count(preserved,'自动编号列表');
         continue;
       }
-      const style=patches[kind];
+      if(audit) {audit.paragraph(p,i,kind,info,patches[kind]);continue;}
+      const style=selected('p'+i,patches[kind]);
       if(!Object.keys(style).length){
-        count(preserved,'保留原格式');
+        if(linked)count(formatted,kind);
+        else count(preserved,'保留原格式');
         continue;
       }
-      formatParagraph(p,style,rules.mode==='full',kind.startsWith('heading'));count(formatted,kind);
+      formatParagraph(p,style,!selection && rules.mode==='full',kind.startsWith('heading'));count(formatted,kind);
+    }
+    if(audit) {
+      const report=await audit.finish(zip,xml);
+      onProgress('体检完成。',100);
+      return report;
     }
     let pageSections=0;
-    if (Object.keys(page).length) for(const sect of all(root,'sectPr')) {
-      if (ancestor(sect,'sectPrChange') || ancestor(sect,'pPrChange')) continue;
+    for(const [index,sect] of sections.entries()) {
+      const settings=selected('s'+index,page);
+      if(!Object.keys(settings).length)continue;
       pageSections++;
-      if(['top','bottom','left','right'].some(k=>k+'_cm' in page)) {
-        const margins=ensure(sect,'pgMar');for(const k of ['top','bottom','left','right'])if(k+'_cm' in page)set(margins,{[k]:Math.round(page[k+'_cm']*1440/2.54)});
+      for(const k of sides)if(k+'_cm' in settings)
+        set(ensure(sect,'pgMar'),{[k]:Math.round(settings[k+'_cm']*1440/2.54)});
+      if(settings.paper==='A4'){
+        const size=ensure(sect,'pgSz'),landscape=attr(size,'orient')==='landscape';
+        set(size,{w:landscape?16838:11906,h:landscape?11906:16838});
       }
-      if(page.paper==='A4'){const size=ensure(sect,'pgSz'),landscape=attr(size,'orient')==='landscape';set(size,{w:landscape?16838:11906,h:landscape?11906:16838});}
     }
     onProgress('正在校验正文结构…',86);
     const output=new XMLSerializer().serializeToString(doc);
@@ -403,5 +478,7 @@ window.LunwenFormatter = (() => {
     return {blob,name:file.name.replace(/\.docx$/i,'')+'_格式整理.docx',original_name:file.name,created_at:Date.now(),expires_at:Date.now()+86400000,
       report:{content_unchanged:true,formatted,preserved,pageSections,coverDetected:coverEnd>0,rules,notes}};
   }
-  return {format,extractTemplate,MIME};
+  const format=(file,rules,progress,selection)=>processDocument(file,rules,progress,selection);
+  const inspect=(file,rules,progress)=>processDocument(file,rules,progress,null,true);
+  return {format,inspect,extractTemplate,readGuidelines,MIME};
 })();

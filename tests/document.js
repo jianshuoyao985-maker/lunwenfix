@@ -74,6 +74,54 @@ async function run() {
   const full=LunwenRules.defaults();full.mode='full';
   const output=await LunwenFormatter.format(sample,full);
   check(output.report.coverDetected && output.report.formatted.heading1 && output.report.formatted.reference===4,'内置论文全篇排版、封面识别和参考文献计数');
+  const spec=LunwenRules.parse('正文楷体小四，1.5倍行距，英文用Times New Roman；页边距左3厘米，页脚距底端1.6厘米').rules;
+  const scan=await LunwenFormatter.inspect(file,spec);
+  const finding=id=>scan.items.find(r=>r.id===id);
+  check(finding('p0:font')?.state==='issue' && finding('p0:line')?.before==='2 倍' && finding('s0:left_cm')?.state==='issue','体检定位到具体段落、分节和原始值');
+  check(finding('s0:footer_cm')?.state==='unknown' && !scan.items.some(r=>/^p(9|10):/.test(r.id)),'未知页脚距离不误报，域与修订段落受保护');
+  check(!JSON.stringify(scan).includes('原始正文'),'报告不携带论文原文');
+  const pick=new Set(['p0:font','s0:footer_cm']);
+  const selected=await LunwenFormatter.format(file,spec,undefined,pick);
+  const outFile=new File([selected.blob],'复检.docx');
+  const updated=xml(await part(await unzip(outFile))),changed=paragraphs(updated)[0];
+  check(attr(changed,'rFonts','eastAsia')==='楷体' && attr(changed,'spacing','line')==='480' && attr(changed,'sz','val')==='32' && attr(updated,'pgMar','left')==='800' && attr(updated,'pgMar','footer')==='907','选择性修复只写入勾选的段落属性和页脚距离');
+  const recheck=await LunwenFormatter.inspect(outFile,spec);
+  const comparison=LunwenAudit.compareReports(scan,recheck,pick);
+  check(comparison.verified===2 && comparison.pending.some(r=>r.id==='p0:line') && comparison.changes.length===2,'复检确认选中项，未选问题仍在报告中');
+  const pageSample=LunwenRules.effective(await LunwenFormatter.extractTemplate(outFile),'page');
+  check(pageSample.footer_cm===1.6 && !('gutter_cm' in pageSample) && !('header_cm' in pageSample),'样文提取明确的页脚距离，不补写缺失的装订线和页眉');
+  const specDoc=new JSZip();
+  specDoc.file('[Content_Types].xml',await source.file('[Content_Types].xml').async('string'));
+  const make=async content=>{
+    specDoc.file('word/document.xml','<w:document xmlns:w="'+W+'" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>'+content+'</w:body></w:document>');
+    return new File([await specDoc.generateAsync({type:'blob'})],'规范.docx');
+  };
+  const guide=await make(simple('一级标题黑体三号')+'<w:tbl><w:tr><w:tc>'+simple('正文')+'</w:tc><w:tc>'+simple('宋体小四')+'</w:tc></w:tr></w:tbl>');
+  const words=await LunwenFormatter.readGuidelines(guide);
+  check(words==='一级标题黑体三号\n正文 宋体小四' && LunwenRules.parse(words).rules.sections.heading1.size===16,'读取规范正文和表格行的文字，与样文提取区分');
+  let tooLong=false;
+  try {await LunwenFormatter.readGuidelines(new File(['字'.repeat(6001)],'规范.txt'));} catch {tooLong=true;}
+  check(tooLong,'长规范提示用户选择相关段落，不静默截断');
+  const emptyRules=LunwenRules.defaults();
+  const structural=await make(simple('目录')+simple('第1章 引言')+simple('1.1.1 跳级标题')+
+    '<w:p><w:r><w:drawing><wp:anchor><wp:extent cx="9000000"/></wp:anchor></w:drawing></w:r></w:p>'+
+    '<w:tbl><w:tblPr><w:tblW w:type="dxa" w:w="12999"/></w:tblPr><w:tr><w:tc>'+simple('保留表格')+'</w:tc></w:tr></w:tbl>'+
+    '<w:p><w:fldSimple w:instr="REF MissingBookmark"/></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:left="1200" w:right="1200"/><w:pgNumType w:start="1"/></w:sectPr>');
+  const structuralScan=await LunwenFormatter.inspect(structural,emptyRules);
+  check(!structuralScan.counts.issue && ['浮动图片','图片宽度','表格可能','交叉引用','重新编号','跳级','更新'].every(k=>structuralScan.items.some(r=>r.title.includes(k))),'无标准时仅提示图片、宽表、域、分节、标题与目录风险');
+  const laidOut=await make('<w:p><w:r><w:drawing><wp:inline><wp:extent cx="2000000"/></wp:inline></w:drawing></w:r></w:p>'+
+    simple('图 1 样例')+simple('表 1 样例')+'<w:tbl><w:tr><w:tc>'+simple('表内文字')+'</w:tc></w:tr></w:tbl>');
+  const links=await LunwenFormatter.inspect(laidOut,emptyRules);
+  check(links.items.filter(r=>r.state==='unknown' && r.id.endsWith(':keepNext')).length===2 && links.counts.issue===0,'图片与图题、表题与表格同页建议需要用户主动选择');
+  const keepOnly=new Set(['p0:keepNext']);
+  const kept=await LunwenFormatter.format(laidOut,emptyRules,undefined,keepOnly);
+  const keptFile=new File([kept.blob],'同页.docx');
+  const keptDoc=xml(await part(await unzip(keptFile)));
+  const keptScan=await LunwenFormatter.inspect(keptFile,emptyRules);
+  check(keptScan.passed.has('p0:keepNext') && !first(paragraphs(keptDoc)[2],'keepNext') &&
+    keptDoc.getElementsByTagNameNS('*','extent')[0].getAttribute('cx')==='2000000','只写入所选同页属性，图片尺寸和其他题注保持不动');
+  const inherit=await LunwenFormatter.inspect(sample,LunwenRules.parse('正文宋体小四').rules);
+  check(inherit.counts.pass>0 && !inherit.counts.issue,'体检解析 Word 的默认和继承样式');
   const container=document.createElement('section');
   LunwenDownloads.renderLocal(container,output);
   check(container.querySelector('.checklist-adjusted').textContent.includes('参考文献 · 4 段') && !container.querySelector('.checklist-adjusted').textContent.includes('图题') && container.querySelector('.checklist-preserved').textContent.includes('图题 · 未匹配'),'零命中的配置不计入已处理清单');

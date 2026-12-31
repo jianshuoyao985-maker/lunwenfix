@@ -40,19 +40,22 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
-  <link rel="stylesheet" href="./styles.css?v=personal-schools-1">
+  <link rel="stylesheet" href="./styles.css?v=checkup-1">
   <script src="./config.js" defer></script>
   <script src="./jszip.min.js" defer></script>
-  <script src="./rules.js?v=personal-schools-1" defer></script>
-  <script src="./school-templates.js?v=school-library-1" defer></script>
-  <script src="./personal-templates.js?v=personal-schools-1" defer></script>
-  <script src="./school-library.js?v=personal-schools-1" defer></script>
-  <script src="./formatter.js?v=personal-schools-1" defer></script>
+  <script src="./rules.js?v=checkup-1" defer></script>
+  <script src="./school-templates.js?v=checkup-1" defer></script>
+  <script src="./personal-templates.js?v=checkup-1" defer></script>
+  <script src="./template-fields.js?v=checkup-1" defer></script>
+  <script src="./school-library.js?v=checkup-1" defer></script>
+  <script src="./audit.js?v=checkup-1" defer></script>
+  <script src="./audit-ui.js?v=checkup-1" defer></script>
+  <script src="./formatter.js?v=checkup-1" defer></script>
   <script src="./sample-doc.js" defer></script>
   <script src="./local-files.js" defer></script>
-  <script src="./downloads.js?v=8fc7f0b" defer></script>
-  <script src="./site.js?v=compliance-checklist" defer></script>
-  <script src="./app.js?v=personal-schools-1" defer></script>
+  <script src="./downloads.js?v=checkup-1" defer></script>
+  <script src="./site.js?v=checkup-1" defer></script>
+  <script src="./app.js?v=checkup-1" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -95,7 +98,7 @@
         <div class="hero-content">
           <p class="privacy-label"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>默认在浏览器本地处理</p>
           <h1 id="launchTitle">论文格式<span>一键修复</span></h1>
-          <p class="launch-intro">选择 Word 文档，用一句话描述学校的格式要求。核对字体、行距和页边距，即可生成新的排版文件。</p>
+          <p class="launch-intro">选择论文和学校模板，或导入学院的格式要求。先体检，逐项查看差异，再修复并下载新的 Word 文档。</p>
           <div class="launch-actions">
             <button id="startJourney" class="button start-button" type="button">
               <span>开始排版</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>
@@ -130,8 +133,8 @@
       </div>
       <ol class="workflow" aria-label="排版流程">
         <li><span class="workflow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg></span><div><strong>选择 Word 文档</strong><p>也可用内置示例体验</p></div></li>
-        <li><span class="workflow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-message"/></svg></span><div><strong>描述排版要求</strong><p>粘贴学校规范或选择预设</p></div></li>
-        <li><span class="workflow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg></span><div><strong>生成与下载</strong><p>生成新文件，保留 Word 原稿</p></div></li>
+        <li><span class="workflow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-message"/></svg></span><div><strong>设置排版要求</strong><p>导入学校规范或选择模板</p></div></li>
+        <li><span class="workflow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg></span><div><strong>体检与修复</strong><p>复检后下载新文档和报告</p></div></li>
       </ol>
     </main>
   </div>
@@ -140,7 +143,7 @@
   <div id="appView" class="app-view" hidden>
     <main class="workspace" id="mainContent" tabindex="-1">
       <div class="intro">
-        <div><h1 tabindex="-1">论文排版工作台</h1><p>选择文档，描述格式要求，核对后生成 Word 文件。</p></div>
+        <div><h1 tabindex="-1">论文排版工作台</h1><p>选择论文和格式标准，查看体检结果，按需修复后下载新文档。</p></div>
         <div class="workspace-actions">
           <p class="privacy-label"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>默认本地处理</p>
           <button class="button outline" data-school-library type="button" aria-haspopup="dialog" aria-controls="schoolDialog" disabled>
@@ -175,14 +178,14 @@
             <p id="wechatStart" class="wechat-help" hidden></p>
             <details class="capability-card" id="capabilityCard">
               <summary>查看格式支持范围</summary>
-              <p>本工具只调整段落级排版，以下内容<strong>不支持自动处理</strong>，会保留原样或跳过：</p>
+              <p>本工具可调整文字、段落和页面设置，以下内容<strong>不支持自动处理</strong>，会保留原样或跳过：</p>
               <ul class="capability-list">
-                <li>页眉、页脚、页码</li>
+                <li>页眉页脚内容与页码编号（可调页眉、页脚距离）</li>
                 <li>自动目录</li>
                 <li>封面版式</li>
                 <li>复杂公式</li>
                 <li>三线表</li>
-                <li>悬挂缩进以外的复杂表格样式</li>
+                <li>合并单元格、表格边框等复杂样式</li>
                 <li>斜体</li>
                 <li>字体颜色</li>
                 <li>下划线</li>
@@ -195,6 +198,7 @@
           </section>
           <section class="panel chat-panel" id="chatPanel" aria-labelledby="chatTitle">
             <div class="section-label"><span class="step" aria-hidden="true">02</span><h2 id="chatTitle">描述排版要求</h2><span id="engine" class="tag">常用格式识别</span></div>
+            <button type="button" class="button outline standard-open" id="openStandard" aria-haspopup="dialog" aria-controls="schoolDialog" disabled><svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg>导入学校规范 / 手动设置</button>
             <div id="messages" class="messages" role="log" aria-label="排版对话" aria-live="polite" aria-relevant="additions text" tabindex="0"></div>
             <div class="examples" aria-label="试试这些描述">
               <button class="chip" type="button" data-example="正文宋体小四，1.5倍行距，首行缩进2个字；一级标题黑体三号居中；二级标题黑体四号；参考文献宋体五号。">常用论文格式 <span>↗</span></button>
@@ -225,19 +229,21 @@
           <button id="saveCurrentTemplate" class="text-button save-school-link" type="button" aria-haspopup="dialog" aria-controls="schoolDialog" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg>保存为学校模板
           </button>
-          <p class="small-note">使用保守识别：含公式、图片或复杂域的段落会尽量保留原格式，处理后请检查封面与目录。</p>
+          <p class="small-note">体检会列出差异，确认后再修复。直接生成会应用全部已设格式，请在 Word 中核对封面、目录和分页。</p>
           <div class="generate-box">
             <label id="keepResultOption" class="check-label keep-result"><input id="keepResult" type="checkbox">在本浏览器保存结果，24 小时内可恢复（默认不保存）</label>
             <label id="cloudOption" class="check-label" hidden><input id="useCloud" type="checkbox">使用云端增强处理（会上传文档，可生成 PDF 与取件链接）</label>
             <p id="cloudPrivacy" class="small-note" hidden>云端增强仅在主动勾选后启用并上传文档；不勾选时文档全程在本机处理，不会被上传。</p>
             <label id="pdfOption" class="check-label" hidden><input id="makePdf" type="checkbox">同时生成 PDF 文件</label>
-            <button id="run" class="button primary-action" disabled><span id="runLabel">生成排版文件</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></button>
+            <button type="button" id="inspect" class="button primary-action" disabled>开始格式体检</button>
+            <button id="run" class="button outline primary-action" disabled><span id="runLabel">生成排版文件</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></button>
             <progress id="progress" hidden max="100" value="0" aria-label="文件处理进度"></progress>
             <p id="status" class="action-status" role="status">请选择论文并核对格式清单。</p>
           </div>
         </aside>
       </div>
 
+      <section id="auditPanel" class="panel audit-panel" hidden aria-labelledby="auditTitle" tabindex="-1"></section>
       <section id="result" class="panel result-panel" hidden aria-labelledby="resultTitle"></section>
     </main>
   </div>
@@ -247,7 +253,7 @@
       <button class="mobile-tab is-active" type="button" data-mobile-target="uploadPanel" aria-controls="uploadPanel" aria-label="上传论文" aria-current="true"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg><span class="mobile-tab-label">上传</span></button>
       <button class="mobile-tab" type="button" data-mobile-target="chatPanel" aria-controls="chatPanel" aria-label="输入排版要求"><svg class="icon" aria-hidden="true"><use href="#icon-message"/></svg><span class="mobile-tab-label">要求</span></button>
       <button class="mobile-tab" type="button" data-mobile-target="formatPanel" aria-controls="formatPanel" aria-label="核对格式清单"><svg class="icon" aria-hidden="true"><use href="#icon-list"/></svg><span class="mobile-tab-label">格式</span></button>
-      <button id="mobileRun" class="mobile-tab mobile-tab-run" type="button" aria-label="生成排版文件" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg><span class="mobile-tab-label">生成</span></button>
+      <button id="mobileRun" class="mobile-tab mobile-tab-run" type="button" aria-label="开始格式体检" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg><span class="mobile-tab-label">体检</span></button>
       <button class="mobile-tab" type="button" data-mobile-target="result" aria-controls="result" aria-label="查看生成结果"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg><span class="mobile-tab-label">结果</span></button>
   </nav>
 
@@ -306,14 +312,31 @@
           <select id="schoolSource" class="rule-select"></select>
           <p class="school-note" id="wordFeedback" role="status" hidden></p>
         </div>
+        <div class="guideline-import">
+          <button id="chooseGuidelines" type="button" class="button secondary">读取规范文字</button>
+          <input type="file" id="guidelineFile" accept=".docx,.txt" hidden>
+          <span class="school-note">支持 Word 规范和 UTF-8 文本，最多 6000 字。读取后请核对预览。</span>
+        </div>
+        <p id="guidelineStatus" role="status" class="school-note" hidden></p>
         <label><span id="schoolTextLabel">学校格式要求</span>
           <textarea id="schoolText" maxlength="6000" rows="4" aria-describedby="schoolTextHint" placeholder="正文宋体小四，1.5 倍行距，首行缩进 2 字；一级标题黑体三号居中；页边距上下 2.5 厘米，左右 3 厘米。"></textarea>
         </label>
         <p class="school-note" id="schoolTextHint">可粘贴学校的格式规范。只在本机解析，请勿粘贴论文正文。</p>
         <div class="library-feedback is-error" id="schoolFormError" role="alert" hidden></div>
+        <details id="manualSchool" class="manual-school">
+          <summary>手动设置格式<span id="manualCount"></span></summary>
+          <div class="manual-body">
+            <label for="manualScope">设置对象</label>
+            <select id="manualScope" class="rule-select"></select>
+            <p class="school-note">手动设置优先于文字要求。留空或选「保留原格式」可跳过该属性。</p>
+            <div id="manualFields" class="manual-fields"></div>
+            <p id="manualError" class="library-feedback is-error" role="alert" hidden></p>
+            <button type="button" id="manualReset" class="text-button" hidden>撤销本类手动设置</button>
+          </div>
+        </details>
         <div id="schoolReview" class="rule-warnings" hidden>
           <div id="schoolUnrecognized"></div>
-          <label class="check-label"><input type="checkbox" id="acceptSchoolWarnings">我已核对提示，同意仅保存下方识别出的设置</label>
+          <label class="check-label"><input type="checkbox" id="acceptSchoolWarnings">我已核对提示，同意仅使用下方预览中的设置</label>
         </div>
         <section class="school-preview" aria-labelledby="schoolPreviewTitle">
           <h3 id="schoolPreviewTitle">格式预览</h3>
@@ -331,9 +354,10 @@
       <button type="button" class="button" id="applySchool">应用此模板</button>
     </div>
     <div class="school-footer school-edit-bar" id="schoolEditBar" hidden>
-      <p class="school-note" id="schoolEditNote">仅在本机保存名称、版本和格式设置。</p>
+      <p class="school-note" id="schoolEditNote">仅本次应用无需填写学校名称。</p>
       <div>
         <button type="button" class="text-button" id="cancelSchool">取消</button>
+        <button type="button" class="button outline" id="useDraft">仅本次应用</button>
         <button type="submit" form="schoolForm" class="button" id="saveSchool">保存模板</button>
         <button type="button" class="button danger-button" id="confirmRemoveSchool" hidden>确认删除</button>
       </div>

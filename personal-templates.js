@@ -50,6 +50,41 @@ globalThis.LunwenPersonalTemplates = (() => {
     if (!result.changes.length) throw new Error('未识别到可应用的设置，请写明排版位置和格式，例如“正文宋体小四，1.5 倍行距”。');
     return {rules:result.rules,warnings:result.warnings};
   }
+  // A blank manual field means "leave this property in the original document".
+  // Keep the parsed rule set intact so clearing an override can restore it.
+  function adjust(base,edits) {
+    const rules=engine.validate(base);
+    for (const [scope,changes] of Object.entries(edits)) {
+      const page=scope==='page';
+      if (!page && !Object.hasOwn(engine.labels,scope)) throw new Error('无法识别设置对象。');
+      const style=page?rules.page:rules.sections[scope];
+      const active=engine.effective(rules,scope);
+      if (rules.mode==='full' && !page && (!style.enabled ||
+          Object.entries(changes).some(([key,value])=>value===null && key in active))) {
+        // Full mode would reapply a cleared field or enable unrelated table defaults.
+        const selected={};
+        for (const id of [...Object.keys(engine.labels),'page']) {
+          selected[id]=Object.keys(engine.effective(rules,id));
+        }
+        rules.mode='selected';
+        rules.selected=selected;
+      }
+      for (const [key,value] of Object.entries(changes)) {
+        if (!Object.hasOwn(style,key) || key==='enabled' || (scope==='reference' && key==='first_line')) {
+          throw new Error('此格式项不可调整。');
+        }
+        if (value===null) {
+          if (page) style[key]=key==='paper'?'keep':null;
+          if (rules.selected[scope]) rules.selected[scope]=rules.selected[scope].filter(k=>k!==key);
+        } else {
+          if (!page) style.enabled=true;
+          style[key]=value;
+          engine.selectFields(rules,scope,{[key]:value});
+        }
+      }
+    }
+    return engine.validate(rules);
+  }
   // One key per template keeps edits to unrelated templates independent across tabs.
   function open(getStorage=()=>globalThis.localStorage) {
     const unavailable='此浏览器无法读取本机模板。请允许网站使用本地存储，或换用普通浏览窗口。';
@@ -99,6 +134,6 @@ globalThis.LunwenPersonalTemplates = (() => {
     }
     return {list,save,remove:item=>write(item.id,item.revision,null)};
   }
-  return {open,compile,encode,decode,displayName,prefix,maxBytes};
+  return {open,compile,adjust,encode,decode,displayName,prefix,maxBytes};
 })();
 if (typeof module!=='undefined') module.exports=globalThis.LunwenPersonalTemplates;
