@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>更新记录、测试与已知限制｜论文 Fix</title>
+  <meta name="description" content="查看论文 Fix 的更新记录、可复现的 Word 文档测试、已知限制和反馈渠道。">
+  <link rel="canonical" href="https://lunwenfix.online/updates.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css?v=review-2">
+  <link rel="stylesheet" href="./guides.css?v=review-2">
+  <script src="./site.js?v=review-2" defer></script>
+</head>
+<body>
+  <aside id="complianceBanner" class="compliance-banner" aria-label="学术使用声明">
+    <div class="compliance-inner">
+      <p id="complianceMessage">本工具仅调整文档格式排版，不修改任何论文内容，不提供代写、降重等学术不端相关服务。</p>
+      <p id="complianceCompact" hidden>学术使用声明</p>
+      <button id="complianceToggle" class="compliance-toggle" type="button" aria-expanded="true" aria-controls="complianceMessage" hidden>收起</button>
+    </div>
+  </aside>
+  <header class="topbar main-header guide-header">
+    <a class="brand" href="./" aria-label="论文 Fix 首页"><img class="brand-icon" src="./favicon.svg" width="38" height="38" alt=""><span>论文<span class="brand-fix">Fix</span></span></a>
+    <a class="guide-return" href="./index.html#tools">全部排版工具</a>
+  </header>
+  <main class="guide-main release-card">
+    <p class="guide-eyebrow">产品记录　/　2027 年 1 月 1 日</p>
+    <h1>更新与测试</h1>
+    <p>论文 Fix 在浏览器内检查 Word 文档。你可以先用模拟论文验证排版效果，再决定是否处理自己的文档。</p>
+    <nav class="guide-more" aria-label="试用与源代码">
+      <a href="./index.html?tool=demo">试用示例论文 →</a>
+      <a href="./tests/document.html" target="_blank" rel="noopener">运行文档回归测试 ↗</a>
+      <a href="https://github.com/jianshuoyao985-maker/lunwenfix" target="_blank" rel="noopener noreferrer">查看 GitHub 源码 ↗</a>
+    </nav>
+    <section>
+      <h2>本次更新</h2>
+      <ul>
+        <li>按上传、选规范、体检、确认、下载分步操作。更改要求或文件后，之前的下载链接失效。</li>
+        <li>支持并列方向页边距和无空格的多级标题。目录、脚注与尾注的格式描述会单独提示。</li>
+        <li>按段落定位差异，查看原文摘录与排版模拟，纠正段落分类，逐项撤销并重新生成。</li>
+        <li>单独选择普通浮动图片转嵌入、等比缩放、规则宽表调整、三线表、跨页表头、标题同页和已有自动页码的编号设置。</li>
+        <li>学校模板可按学院、年份和学历查找，公开来源条目可点开校方原文核验。个人模板可在本机导入、导出和编辑。</li>
+      </ul>
+    </section>
+    <section>
+      <h2>怎样验证结果</h2>
+      <p>浏览器测试只生成模拟文档，检查分节、图片、表格、目录域、文献编号和段落属性。测试同时核对输出中的文本、媒体文件与页脚内容。点击上方测试入口，可在当前浏览器重新运行。</p>
+      <p>本次还用 Windows 版 Microsoft Word 只读打开一组示例。修复前后各 4 页，左边距由 3.17 厘米变为 3 厘米，首段正文由楷体 14 磅变为宋体 12 磅。浮动图改为嵌入图后，Word 为图片分配一个对象位置。排除该位置，其余文字及控制字符逐一相同。</p>
+      <p>样本结果只说明所测文档的表现。对自己的论文，请下载后重新打开，检查打印预览和学校最新规定。</p>
+    </section>
+    <section>
+      <h2>已知限制</h2>
+      <ul>
+        <li>段落预览按文档属性与浏览器可用字体显示，不还原 Word 的整页布局。不同系统的字体替换会影响行数和分页。</li>
+        <li>符合率仅统计有明确值的格式属性。受保护的段落、未配置项、无法确认的继承值和可选版面操作均不计入。</li>
+        <li>合并或嵌套表格、复杂浮动对象、公式、修订、封面及域代码需手动核对。分节页码功能不会创建新的页码域。</li>
+        <li>参考文献只检查部分普通数字标注和排版。文献著录、引用准确性、自动目录和交叉引用需另行确认。</li>
+        <li>浏览器本地模式支持 40 MB 以内的普通 .docx。含宏、加密、Strict OOXML 或解压后过大的文件可能无法处理。</li>
+      </ul>
+    </section>
+    <section>
+      <h2>反馈与模板贡献</h2>
+      <p>点<a href="./index.html?tool=feedback">反馈渠道</a>查看邮箱。说明设备、浏览器、操作步骤和预期结果即可。模板建议请附学校、专业、年份和校方公开链接。请勿发送论文原稿、姓名或学号。</p>
+    </section>
+  </main>
+  <footer class="site-footer guide-footer">
+    <a href="./">论文 Fix 首页</a><a href="./updates.html">更新与测试</a><a href="./privacy.html">隐私政策</a><a href="./disclaimer.html">免责声明</a>
+  </footer>
+</body>
+</html>

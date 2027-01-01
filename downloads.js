@@ -24,6 +24,7 @@ window.LunwenDownloads = (() => {
     if (report?.audit) {
       const groups=new Map();
       for(const r of report.audit.changes) {
+        if(!r.verified){skipped.push([r.where+' · '+r.title+' · 复检未确认']);continue;}
         const key=r.group+' · '+r.title;
         groups.set(key,(groups.get(key)||0)+1);
       }
@@ -83,7 +84,7 @@ window.LunwenDownloads = (() => {
       checklistGroup('已处理格式', 'adjusted', adjusted.length?'m5 12 4 4L19 6':'M5 12h14', adjusted.length?adjusted:
         [[report?.formatted?'本次没有匹配到可处理的格式项。':'此结果未提供实际处理统计。']]),
       checklistGroup('保留或未处理', 'preserved', 'M12 4 2.5 20h19L12 4Zm0 6v4m0 3h.01', [
-        ...skipped, ['页眉页脚、图片、公式与域代码本身保留原样'],
+        ...skipped, ['页眉页脚内容、图片源文件、公式与域代码保留原样'],
         [report?.coverDetected?'已按识别范围跳过封面段落':'封面范围未确认，请核对首页']
       ]),
       checklistGroup('建议手动核对', 'review', 'm14 4 6 6-3 1-2 4-2 2-6-6 2-2 4-2 1-3ZM10 14l-6 6', [
@@ -176,11 +177,11 @@ window.LunwenDownloads = (() => {
     container.append(el('p', verified ? '✓ 输出 Word 的正文结构校验通过。请检查封面、目录与复杂排版后提交。' : '请检查最终排版后提交。', 'download-detail'));
     for (const warning of result.warnings || []) container.append(el('p', warning, 'warning-line'));
   }
-  function renderLocal(container,result,{persisted=false,saveFailed=false,rules}={}) {
+  function renderLocal(container,result,{persisted=false,saveFailed=false,rules,actions:reviewActions}={}) {
     releaseLocal();container.replaceChildren();container.hidden=false;
     const count=Object.values(result.report.formatted).reduce((a,b)=>a+b,0);
-    const countLabel=[count&&count+' 段',result.report.pageSections&&result.report.pageSections+' 节页面设置'].filter(Boolean).join('、');
-    const head=el('div',null,'result-head'),title=el('div'),h=el('h2',result.report.audit?'已处理 '+result.report.audit.changes.length+' 项格式':countLabel?'已处理 '+countLabel:'未匹配到可处理的格式项');h.id='resultTitle';
+    const countLabel=[count&&count+' 段',result.report.pageSections&&result.report.pageSections+' 节页面设置',result.report.layout?.length&&result.report.layout.length+' 项版面设置'].filter(Boolean).join('、');
+    const head=el('div',null,'result-head'),title=el('div'),h=el('h2',result.report.audit?'已复检 '+result.report.audit.verified+' / '+result.report.audit.changes.length+' 项符合':countLabel?'已处理 '+countLabel:'未匹配到可处理的格式项');h.id='resultTitle';
     title.append(h,el('p',result.original_name));
     head.append(el('span',countLabel?'✓':'ⓘ','success-icon'),title);
     const jump=el('button','前往下载','text-button result-jump');
@@ -193,7 +194,7 @@ window.LunwenDownloads = (() => {
     const help=el('div',null,'wechat-help');
     help.append(el('strong',/MicroMessenger/i.test(navigator.userAgent)?'当前在微信中打开':'在手机上保存文件'));
     help.append(el('span','点击下载 Word，或使用可用的系统保存 / 分享入口。如果当前浏览器拦截下载，可复制下方“网址与格式”到系统浏览器，重新选择论文并生成。网址只携带格式设置，不包含文件；换浏览器后本机文件不会自动转移。'));
-    if(result.report.audit)window.LunwenAuditUI.comparison(container,result.report.audit,result.original_name);
+    if(result.report.audit)window.LunwenAuditUI.comparison(container,result.report.audit,result.original_name,reviewActions);
     container.append(help, formatChecklist(result.report));
     const actions=el('div',null,'download-actions'),feedback=el('p','','download-feedback');feedback.setAttribute('role','status');
     const a=el('a','下载 Word 文档 ↓','button');a.href=blobUrl(result.blob);a.download=result.name;
@@ -211,8 +212,8 @@ window.LunwenDownloads = (() => {
       });actions.append(share);
     }
     const report=el('a','下载处理说明','button outline');report.href=blobUrl(new Blob([JSON.stringify(result.report,null,2)],{type:'application/json;charset=utf-8'}));report.download=result.name.replace(/\.docx$/i,'_处理说明.json');actions.append(report);
-    const clear=el('button','清除本机结果','button outline');clear.type='button';
-    clear.addEventListener('click',async()=>{clear.disabled=true;try{await window.LunwenLocalFiles.clear();releaseLocal();container.replaceChildren(el('p','本机结果已清除。已下载的文件不受影响。','download-detail'));}catch(_){feedback.textContent='未能清除缓存，请通过浏览器的网站数据设置清理。';clear.disabled=false;}});
+    const clear=el('button',persisted?'清除本机结果':'清除当前结果','button outline');clear.type='button';
+    clear.addEventListener('click',async()=>{clear.disabled=true;try{if(persisted)await window.LunwenLocalFiles.clear();releaseLocal();container.replaceChildren(el('p','本机结果已清除。已下载的文件不受影响。','download-detail'));container.dispatchEvent(new Event('result-cleared'));}catch(_){feedback.textContent='未能清除缓存，请通过浏览器的网站数据设置清理。';clear.disabled=false;}});
     actions.append(clear);container.append(actions);
     rules=result.report.rules||rules;
     if(rules) {

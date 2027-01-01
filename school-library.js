@@ -24,22 +24,44 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     $('libraryFeedback').classList.toggle('is-error',error);
     if (message) content.scrollTop=0;
   }
+  const search=$('schoolSearch'),level=$('schoolLevel');
+  $('contributeTemplate').href='mailto:1821123540@qq.com?subject='+encodeURIComponent('论文 Fix 学校模板建议')+
+    '&body='+encodeURIComponent('学校及学院　\n学历或专业　\n适用年份　\n校方公开规范链接　\n需要特别核对的格式　\n\n请勿附上论文、学号等个人信息。');
+  function filterCatalog(preferred) {
+    const tokens=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const found=catalog.filter(item=>{
+      const words=label(item).toLowerCase();
+      return tokens.every(t=>words.includes(t)) && (!level.value || (level.value==='我的模板'?item.personal:words.includes(level.value)));
+    });
+    picker.replaceChildren();
+    for(const [title,group] of [['我的模板',found.filter(i=>i.personal)],['内置参考',found.filter(i=>!i.personal)]]){
+      if(!group.length)continue;
+      const options=document.createElement('optgroup');
+      options.label=title;
+      for(const item of group)options.append(new Option(label(item),item.id));
+      picker.append(options);
+    }
+    $('catalogMatch').hidden=!found.length;
+    $('schoolMatches').textContent=found.length?'找到 '+found.length+' 个模板 · '+new Set(found.map(item=>item.name)).size+' 所学校':'没有匹配的模板。试试简称以外的关键词，或添加本校模板。';
+    $('schoolPicker').hidden=false;
+    $('applySchool').disabled=!found.length;
+    if(!found.length){$('schoolApplyHint').textContent='请调整筛选条件或新增模板。';return;}
+    picker.value=found.some(item=>item.id===preferred)?preferred:picker.options[0].value;
+  }
   function refresh(preferred) {
     const {items,warning}=store.list();
     catalog=[...builtins,...items];
-    picker.replaceChildren();
-    for (const [title,group] of [['我的模板',items],['内置模板',builtins]]) {
-      if (!group.length) continue;
-      const options=document.createElement('optgroup');
-      options.label=title;
-      for (const item of group) options.append(new Option(label(item),item.id));
-      picker.append(options);
-    }
-    picker.value=(find(preferred)||items[0]||builtins[0]).id;
-    $('schoolPicker').hidden=catalog.length<2;
+    search.value='';level.value='';
+    filterCatalog(preferred);
     $('libraryWarning').hidden=!warning;
     $('libraryWarning').textContent=warning;
   }
+  function searchCatalog(){
+    filterCatalog(picker.value);
+    if(current())preview(false);
+  }
+  search.addEventListener('input',searchCatalog);
+  level.addEventListener('change',searchCatalog);
   function view(next,title) {
     mode=next;
     $('schoolTitle').textContent=title;
@@ -59,21 +81,27 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     desc.textContent=value;
     list.append(term,desc);
   }
-  function preview() {
+  function preview(scroll=true) {
     const school=current(), template=engine.validate(school.create());
     const highlights=$('schoolHighlights'), details=$('schoolRules');
     const rows=engine.summary(template);
     highlights.replaceChildren(); details.replaceChildren();
     $('schoolName').textContent=school.name;
-    $('schoolTag').textContent=school.personal?'我的模板':'参考模板';
+    $('schoolTag').textContent=school.personal?'我的模板':school.source?'据公开规范整理':'历史参考';
     $('schoolDescription').textContent=school.personal
       ? [school.variant,scope(template)].filter(Boolean).join(' · ')
-      : '请以所在学院当年的论文格式要求为准。';
+      : [school.variant,school.note,'请以本学院当年规范为准。'].filter(Boolean).join(' · ');
+    $('sourceEntry').hidden=!school.source;
+    $('sourceLink').removeAttribute('href');
+    if(school.source){
+      $('sourceLink').href=school.source;
+      $('sourceVersion').textContent='整理版 v'+school.version+' · 仅启用已列出的属性';
+    }
     $('personalActions').hidden=!school.personal;
     $('schoolApplyHint').textContent='将按「'+scope(template)+'」替换当前设置，可撤回。';
     $('schoolDraft').hidden=!getState().pending;
     for (const row of rows) appendRow(details,row.label,row.value);
-    if (school.personal) {
+    if (school.personal || template.mode==='selected') {
       const active=rows.filter(row=>row.active);
       for (const row of active.slice(0,3)) appendRow(highlights,row.label,row.value);
       if (active.length>3) appendRow(highlights,'其他设置','另有 '+(active.length-3)+' 类，展开下方完整设置查看。');
@@ -94,7 +122,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
       appendRow(highlights,paired?'页边距':'页面',paired?'上下 '+top+' cm，左右 '+left+' cm':rows.find(r=>r.scope==='page').value);
     }
     $('schoolDetails').open=false;
-    content.scrollTop=0;
+    if(scroll)content.scrollTop=0;
   }
   function clearDraft() {
     readSerial++;
@@ -196,7 +224,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     if (initial) addBase('saved',previous?'沿用已保存的设置':'使用导入的设置',imported?imported.rules:previous.create());
     addBase('blank','从空白开始 · 仅修改指定项',engine.defaults());
     if (activeRows(working).length) addBase('current','工作台当前设置 · '+scope(working),working);
-    if (!initial) addBase('copy','复制「'+label(selected)+'」',selected.create());
+    if (!initial && selected) addBase('copy','复制「'+label(selected)+'」',selected.create());
     source.value=initial?'saved':action==='current' && bases.has('current')?'current':'blank';
     renderDraft(true);
     name.focus({preventScroll:true});
@@ -330,7 +358,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   $('saveCurrentTemplate').addEventListener('click',()=>open(true));
   $('closeSchool').addEventListener('click',()=>modal.close());
   modal.addEventListener('close',()=>{if (!modal.open) clearDraft();});
-  picker.addEventListener('change',()=>{feedback();preview();});
+  picker.addEventListener('change',()=>{feedback();preview(false);});
   $('addSchool').addEventListener('click',()=>edit('new'));
   $('editSchool').addEventListener('click',()=>edit('edit'));
   $('importSchool').addEventListener('click',()=>$('schoolFile').click());

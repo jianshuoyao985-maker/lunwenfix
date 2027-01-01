@@ -114,5 +114,37 @@ window.LunwenSample = (() => {
     return new File([blob], '示例论文_本科毕业论文格式示范.docx', {type: MIME, lastModified: Date.now()});
   }
 
-  return {create};
+  const demoRules=()=>window.LunwenRules.parse('正文宋体小四，首行缩进2字符，1.5倍行距；一级标题黑体三号居中；二级标题黑体四号；参考文献悬挂缩进2字符；页边距上、下2.5厘米，左、右3厘米。').rules;
+  async function createDemo() {
+    const zip=await JSZip.loadAsync(await (await create()).arrayBuffer());
+    // A locally generated diagram gives the demo a real image relationship and a floating anchor.
+    const canvas=document.createElement('canvas');canvas.width=1100;canvas.height=310;
+    const g=canvas.getContext('2d');
+    g.fillStyle='#f1f6f5';g.fillRect(0,0,1100,310);
+    g.font='24px sans-serif';
+    ['明确任务','分工协作','同伴互评'].forEach((name,i)=>{
+      const x=50+i*350;g.fillStyle='#21554c';g.fillRect(x,80,295,130);
+      g.fillStyle='#ffffff';g.textAlign='center';g.fillText(name,x+147,154);
+      if(i<2){g.fillStyle='#21554c';g.fillText('→',x+322,154);}
+    });
+    zip.file('word/media/example.png',canvas.toDataURL('image/png').split(',')[1],{base64:true});
+    zip.file('[Content_Types].xml',contentTypes.replace('</Types>','<Default Extension="png" ContentType="image/png"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
+    zip.file('word/_rels/document.xml.rels',documentRels.replace('</Relationships>','<Relationship Id="rIdPic" Type="'+R+'/image" Target="media/example.png"/><Relationship Id="rIdFooter" Type="'+R+'/footer" Target="footer1.xml"/></Relationships>'));
+    zip.file('word/footer1.xml','<w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>');
+    const image='<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'+
+      '<wp:anchor simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'+
+      '<wp:extent cx="6600000" cy="1860000"/><wp:wrapTopAndBottom/><wp:docPr id="1" name="协作任务流程示意图"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'+
+      '<pic:nvPicPr><pic:cNvPr id="1" name="example.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdPic"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'+
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6600000" cy="1860000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>';
+    const table='<w:tbl><w:tblPr><w:tblW w:w="10600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5300"/><w:gridCol w:w="5300"/></w:tblGrid>'+
+      [['阶段','主要活动'],['准备','明确研究任务'],['实施','分组讨论与写作'],['反馈','同伴互评与总结']].map(row=>'<w:tr>'+row.map(t=>'<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="5300"/></w:tcPr>'+P(t,null,'center')+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>';
+    const sample=documentXml.replace('<w:sectPr>','<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>')
+      .replace('<w:pPr></w:pPr><w:r><w:t xml:space="preserve">随着','<w:pPr><w:spacing w:line="480" w:lineRule="auto"/><w:ind w:firstLineChars="0"/></w:pPr><w:r><w:rPr><w:rFonts w:eastAsia="楷体"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">随着')
+      .replace(P('第一章 绪论','Heading1'),P('第一章 绪论','Heading1','left'))
+      .replace(P('1.1 研究背景','Heading2'),P('1.1研究背景'))
+      .replace(P('第三章 研究设计','Heading1'),image+P('图 1 协作任务示意图',null,'center')+P('第三章 研究设计','Heading1')+P('表 1 研究环节示例',null,'center')+table);
+    zip.file('word/document.xml',sample);
+    return new File([await zip.generateAsync({type:'blob',mimeType:MIME,compression:'DEFLATE'})],'示例论文_含待修复格式.docx',{type:MIME});
+  }
+  return {create,createDemo,demoRules};
 })();

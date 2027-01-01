@@ -17,7 +17,7 @@
     remove(key) {try{sessionStorage.removeItem(key);}catch(_){}}
   };
   const cloudMode = () => backendReady && $('useCloud').checked;
-  function saveChat() {storage.set('lunwenfix-v3-chat', {rules, rows, context, schoolId, history:history.slice(-12), conversation:conversation.slice(-40)});}
+  function saveChat() {if(demoSnapshot)return;storage.set('lunwenfix-v3-chat', {rules, rows, context, schoolId, history:history.slice(-12), conversation:conversation.slice(-40)});}
 
   /* ---------- 格式清单下拉框：常用预设，点击后立即写入当前规则 ---------- */
   const PARAGRAPH_PRESETS = {
@@ -77,12 +77,92 @@
     onApply:applySchool,
     onCatalogChange:()=>{if(rules) paintSchool();}
   });
-  const auditUI=window.LunwenAuditUI.mount($('auditPanel'),(selection,report)=>generate(selection,report));
-  function discardResult() {
-    auditUI.clear();
+  let stage=1,revision=0,demoSnapshot=null,isSample=false;
+  const kinds=new Map();
+  const journeyButtons=Array.from(document.querySelectorAll('[data-stage]'));
+  const guidance=$('journeyNote');
+  function advise(text='') {
+    guidance.textContent=text;guidance.hidden=!text;
+  }
+  function syncJourney(){
+    const hasAudit=!!auditUI.current,hasResult=!$('result').hidden && !!$('result').querySelector('a[download],.download-actions');
+    $('nextStandard').hidden=!file;
+    $('originalSample').hidden=!isSample;
+    $('demoEntry').hidden=!!file || !$('result').hidden;
+    $('demoEntry').disabled=busy||chatting;
+    $('keepResultOption').hidden=isSample||cloudMode();
+    $('backToUpload').hidden=!!file;
+    $('activeDocument').hidden=!file || stage===1;
+    $('startJourney').disabled=busy||chatting;
+    $('currentDocument').textContent=file?.name||'';
+    $('changeFile').disabled=busy||chatting;
+    $('nextStandard').disabled=busy||chatting;
+    $('backToUpload').disabled=busy||chatting;
+    for(const btn of journeyButtons){
+      const n=Number(btn.dataset.stage),active=n===stage;
+      btn.classList.toggle('is-active',active);
+      btn.classList.toggle('is-complete',!active && [!!file,rows.some(r=>r.active),hasAudit,hasResult,hasResult][n-1]);
+      if(active)btn.setAttribute('aria-current','step');else btn.removeAttribute('aria-current');
+      btn.disabled=busy||chatting;
+    }
+    $('mainContent').dataset.stage=stage;
+    window.LunwenMobileTabs?.setActive(['uploadPanel','chatPanel','auditPanel','auditPanel','result'][stage-1]);
+  }
+  function go(n,scroll=true,focus='') {
+    advise();
+    if(n>=3 && !file && !(n===5 && !$('result').hidden)) {
+      n=1;advise('请先选择 .docx 论文，或用示例文档体验体检。');
+    }else if(n===5 && $('result').hidden){
+      n=auditUI.current?(auditUI.count?4:3):2;
+      advise('还没有可下载的当前结果。请检查设置并生成新文档。');
+    }else if(n>=3 && n<=4 && !auditUI.current){
+      if(!busy && !chatting && file && !cloudMode()){inspectDocument();return;}
+      n=2;
+    }else if(n===4 && !auditUI.count){
+      n=3;advise('请先勾选需要修复的项目。也可以只下载体检报告。');
+    }
+    stage=n;syncJourney();
+    if(n===3||n===4)auditUI.show(n===4,focus);
+    if(scroll && !$('appView').hidden){
+      const target=[null,$('uploadTitle'),$('chatTitle'),$('auditTitle'),$('auditTitle'),$('resultTitle')][n];
+      if(target){target.tabIndex=-1;target.focus({preventScroll:true});}
+      $('journey').scrollIntoView({block:'start'});
+    }
+  }
+  const auditUI=window.LunwenAuditUI.mount($('auditPanel'),generate,{
+    stage:go,kinds,
+    count:n=>{$('mainContent').dataset.selected=n;},
+    changed:()=>discardResult(true),
+    classify:(i,kind)=>{if(kind)kinds.set(i,kind);else kinds.delete(i);inspectDocument();}
+  });
+  window.LunwenJourney={go,resume(){go(stage,false);}};
+  journeyButtons.forEach(btn=>btn.addEventListener('click',()=>go(Number(btn.dataset.stage))));
+  $('changeFile').onclick=()=>go(1);
+  $('nextStandard').onclick=()=>go(2);
+  $('backToUpload').onclick=()=>go(1);
+  function discardResult(preserveAudit=false) {
+    revision++;
+    if(!preserveAudit)auditUI.clear();
+    $('cachedNotice').hidden=true;$('cachedNotice').replaceChildren();
     window.LunwenDownloads.releaseLocal();
     $('result').hidden=true;
     $('result').replaceChildren();
+    if(stage===5 || (!preserveAudit && stage>=3))stage=preserveAudit && auditUI.current?3:file?2:1;
+    syncJourney();
+  }
+  function invalidateDraft(){
+    if(!auditUI.current && $('result').hidden && $('cachedNotice').hidden)return;
+    discardResult();
+    advise('排版要求已更改，请重新体检或生成。');
+    controls();
+  }
+  $('message').addEventListener('input',invalidateDraft);
+  function warningsAccepted() {
+    if($('warningConsent').hidden || $('acceptRuleWarnings').checked)return true;
+    go(2,false);
+    status('请先核对没有完整识别的要求，再继续。',true);
+    $('acceptRuleWarnings').focus({preventScroll:true});
+    $('ruleWarnings').scrollIntoView({block:'center'});return false;
   }
   const snapshotRules = () => ({rules,rows,context,schoolId,conversation:conversation.slice()});
   function pushHistory() {
@@ -92,13 +172,18 @@
   function applySchool(school) {
     if (busy || chatting || !rules) return;
     const next=engine.validate(school.create());
+    // Choosing a real standard while trying the demo is an explicit change of standard.
+    // Never let the demo defaults reappear when this change is undone on a real file.
+    if(demoSnapshot)leaveDemoSettings();
     history.push({...snapshotRules(),appliedSchool:school.id});
     rules=next; schoolId=school.id; context=['body']; rows=engine.summary(rules);
     const title=window.LunwenPersonalTemplates.displayName(school);
     conversation.push({role:'assistant',text:'已应用「'+title+'」'+(school.temporary?'':school.personal?'个人模板':'参考模板')+'。可以继续补充学院要求，或直接核对格式并生成。'});
     if ($('appView').hidden) $('startJourney').click();
     paintChat(); paintRules(); controls(); saveChat();
-    if (!$('result').hidden) status('已更换模板，请重新生成文件。');
+    go(file?2:1);
+    if(!file)advise('模板已应用。选择论文后即可体检。');
+    else if(isSample)advise('已切换到所选规范。更换为自己的论文后将继续使用这套设置。');
   }
   $('undoSchool').addEventListener('click',()=>$('undo').click());
   $('formatMode').addEventListener('change', event => {
@@ -114,6 +199,7 @@
     paintRules([scope]); saveChat(); controls();
     const select = $('ruleSummary').querySelector('select[data-scope="' + scope + '"][data-field="' + focusField + '"]');
     if (select) {
+      $('fineSettings').open=true;
       const details=select.closest('details');
       if (details) details.open=true;
       select.focus();
@@ -185,13 +271,18 @@
     document.querySelectorAll('#ruleSummary select').forEach(n=>n.disabled=busy||chatting);
     $('send').disabled = !rules || busy || chatting;
     $('message').disabled = busy || chatting;
-    $('file').disabled = busy;
+    $('file').disabled = busy || chatting;
+    $('mainContent').setAttribute('aria-busy',String(busy||chatting));
+    syncJourney();
     $('undo').disabled = !history.length || busy || chatting;
     $('reset').disabled = !rules || busy || chatting;
     $('makePdf').disabled = busy;
     $('useAi').disabled = busy || chatting;
     $('useCloud').disabled = busy;
     $('keepResult').disabled = busy;
+    $('inspect').hidden=cloud;
+    $('run').hidden=!file;
+    $('backToUpload').hidden=!!file;
     $('loadSample').disabled = busy || chatting;
     $('startJourney').querySelector('span').textContent=file || !$('result').hidden ? '继续排版' : '开始排版';
     document.querySelectorAll('[data-home]').forEach(link=>{
@@ -199,6 +290,7 @@
       link.inert=busy || chatting;
     });
     document.querySelectorAll('.chip').forEach(n => n.disabled = busy || chatting);
+    $('acceptRuleWarnings').disabled=busy||chatting;
   }
   function status(text, error = false) {$('status').textContent = text; $('status').classList.toggle('error', error);}
   function uploadError(text) {
@@ -245,7 +337,7 @@
   }
   function paintChat() {
     $('messages').replaceChildren();
-    message('assistant', '你好，把学校的格式要求发给我就好。\n文档默认只在当前浏览器内处理，不会上传。我会列出识别到的设置，你可以接着补充，或撤回上一轮。可体检并修复格式差异。页眉页脚内容、目录、封面和公式请人工核对。');
+    if(!conversation.length)message('assistant','选择学校模板，或直接写出要求。例如“正文宋体小四，行距 1.5 倍”。所有设置都能在检查标准中核对。');
     for (const m of conversation) message(m.role, m.text, m.changes, m.warnings);
   }
   function paintSchool() {
@@ -267,7 +359,7 @@
     $('summaryNote').textContent=attached && !selected?'基于「'+school.name+'」的设置全篇排版。':summary;
   }
   function paintRules(changed = []) {
-    auditUI.clear();
+    discardResult();
     $('ruleSummary').replaceChildren();
     const selected=rules.mode==='selected';
     paintSchool();
@@ -275,6 +367,8 @@
     for (const input of $('formatMode').elements) input.checked=input.value===rules.mode;
     const warnings=conversation.at(-1)?.warnings||[];
     $('ruleWarnings').hidden=!warnings.length;
+    $('warningConsent').hidden=!warnings.length;
+    $('acceptRuleWarnings').checked=false;
     $('ruleWarnings').replaceChildren(...warnings.map(w=>el('p',w)));
     const main = el('dl'), more = el('details'), extra = el('dl');
     const count=rows.filter(r=>r.active).length;
@@ -342,7 +436,7 @@
   }
   async function sendMessage() {
     const text = $('message').value.trim();
-    if (!text || chatting || !rules) return !text;
+    if (!text || busy || chatting || !rules) return !text;
     chatting = true; controls(); $('sendLabel').textContent = '正在理解…';
     const snapshot = snapshotRules();
     message('user', text);
@@ -354,19 +448,23 @@
       } else {
         data = window.LunwenRules.parse(text, rules, context);
       }
-      history.push(snapshot);
+      if(data.changes?.length)history.push(snapshot);
       rules = engine.validate(data.rules); rows = engine.summary(rules); context = data.context;
       conversation.push({role:'user', text}, {role:'assistant', text:data.reply, changes:data.changes, warnings:data.warnings});
       message('assistant', data.reply, data.changes, data.warnings);
       paintRules((data.changes || []).map(x => x.scope)); saveChat(); $('message').value = '';
       $('engine').textContent = data.engine === 'ai' ? '智能理解' : '常用格式识别';
+      if(data.warnings?.length){
+        $('ruleWarnings').scrollIntoView({block:'center'});
+        status('有要求未完整识别，请核对已应用的设置。',true);
+      }
       return !data.warnings?.length;
     } catch (error) {message('assistant', friendlyError(error) + ' 你的描述仍保留在输入框，可再次发送。'); return false;}
     finally {chatting = false; controls(); $('sendLabel').textContent = '发送要求';}
   }
   $('chatForm').addEventListener('submit', event => {event.preventDefault(); sendMessage();});
   $('message').addEventListener('keydown', event => {if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {event.preventDefault(); sendMessage();}});
-  document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {$('message').value = button.dataset.example; $('message').focus();}));
+  document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {invalidateDraft();$('message').value = button.dataset.example; $('message').focus();}));
   $('undo').addEventListener('click', () => {
     const old = history.pop(); if (!old) return;
     ({rules, rows, context, conversation, schoolId=null} = old); paintChat(); paintRules(); controls(); saveChat();
@@ -378,8 +476,20 @@
     conversation.push({role:'assistant', text:'已重置排版要求。可以重新描述要求，或点击撤回恢复刚才的设置。'});
     paintChat(); paintRules(); controls(); saveChat();
   });
+  function leaveDemoSettings(){
+    if(demoSnapshot){
+      ({rules,rows,schoolId,conversation,context,history}=demoSnapshot);
+      demoSnapshot=null;
+      paintChat();paintRules();
+    }
+  }
+  function leaveDemo(){
+    leaveDemoSettings();
+    isSample=false;
+  }
   function rejectFile(text) {
-    discardResult();
+    leaveDemo();kinds.clear();
+    discardResult();go(1);
     file = null;
     $('file').value = '';
     $('fileName').textContent = '重新选择论文';
@@ -390,12 +500,14 @@
     controls();
   }
   function chooseFile(selected, options = {}) {
-    if (!selected || busy) return;
+    if (!selected || busy || chatting) return;
     if (!/\.docx?$/i.test(selected.name)) {rejectFile('请选择 Word 文档。'); return;}
     if (!cloudMode() && !/\.docx$/i.test(selected.name)) {rejectFile('请先用 Word / WPS 把旧版 .doc 另存为 .docx，再上传。'); return;}
     if (!selected.size || selected.size > maxMB*1024*1024) {rejectFile('请选择非空且不超过 ' + maxMB + ' MB 的文件。'); return;}
-    uploadError('');
-    discardResult();
+    uploadError('');advise();
+    if(!options.sample)leaveDemo();
+    kinds.clear();discardResult();
+    isSample=!!options.sample;
     file = selected;
     const mb = file.size/1024/1024;
     const sizeLabel = mb >= 1 ? mb.toFixed(2) + ' MB' : Math.max(1, Math.round(file.size/1024)) + ' KB';
@@ -415,10 +527,17 @@
     } else {
       hint.hidden = true;
     }
-    status(options.sample ? '示例文档已加载。可以点击快捷话术或输入排版要求，再生成并下载。' : '已选择论文。请描述要求或选择排版预设。');
+    status(options.sample ? '示例文档已加载。' : '请核对标准，选择体检或直接生成。');
     controls();
+    if(!isSample){
+      go(2);
+      if(!hint.hidden)advise(hint.textContent);
+      if(layoutFocus)advise('可直接点击“格式体检”，优先查看'+layoutFocus+'。');
+    }
   }
-  $('file').addEventListener('change', () => chooseFile($('file').files[0]));
+  $('file').addEventListener('change', () => {
+    const picked=$('file').files[0];$('file').value='';chooseFile(picked);
+  });
   $('file').addEventListener('focus', () => $('dropZone').classList.add('focused'));
   $('file').addEventListener('blur', () => $('dropZone').classList.remove('focused'));
   for (const type of ['dragover','dragenter']) $('dropZone').addEventListener(type, event => {event.preventDefault(); if (!busy) $('dropZone').classList.add('dragover');});
@@ -431,17 +550,27 @@
     button.disabled = true; button.textContent = '正在准备示例…';
     try {
       if (!window.LunwenSample) throw new Error('示例文档组件未加载，请刷新页面后重试。');
-      const sample = await window.LunwenSample.create();
-      chooseFile(sample, {sample:true});
-      if (!$('appView').hidden) $('dropZone').scrollIntoView({block:'nearest'});
+      busy=true;controls();
+      const sample=await window.LunwenSample.createDemo();
+      busy=false;
+      if(!demoSnapshot && !rows.some(r=>r.active) && !$('message').value.trim()) {
+        demoSnapshot={...snapshotRules(),history:history.slice()};
+        rules=window.LunwenSample.demoRules();rows=engine.summary(rules);context=['body'];schoolId=null;history=[];
+        conversation=[{role:'assistant',text:'已使用演示规范。换成自己的论文时会恢复原来的设置。'}];
+        paintChat();paintRules();
+      }
+      chooseFile(sample,{sample:true});
+      if(!cloudMode() && !$('message').value.trim())await inspectDocument();
+      else go(2);
     } catch (error) {
       $('uploadError').textContent = friendlyError(error);
     }
-    finally {button.disabled = false; button.textContent = label;}
+    finally {busy=false;controls();button.textContent=label;}
   });
 
   function showResult(data) {
     window.LunwenDownloads.render($('result'), data);
+    go(5,false);
     if (window.LunwenMobileTabs) window.LunwenMobileTabs.setActive('result');
     scrollToResult();
     status('文件已生成，下载入口在下方。');
@@ -478,22 +607,28 @@
     storage.set('lunwenfix-v3-job', job); resumeNotice(job, '论文已上传，处理结果可从此处取回。');
     await pollJob(data.token);
   }
-  $('inspect').addEventListener('click',async()=>{
+  $('inspect').addEventListener('click',()=>inspectDocument());
+  async function inspectDocument(focus='') {
     if (!file || busy || chatting || cloudMode())return;
     if ($('message').value.trim() && !(await sendMessage())) {
-      status('部分要求未识别，请核对后再次体检。',true);
-      return;
+      go(2,false);status('部分要求未识别，请核对提示后再次体检。',true);
+      if(!warningsAccepted())return;
+      $('message').focus();return;
     }
-    busy=true;controls();$('inspect').textContent='正在体检…';
+    if(!warningsAccepted())return;
+    discardResult();
+    go(2,false);busy=true;controls();$('inspect').textContent='正在体检…';
+    advise('正在本机读取原稿并检查格式…');
     try {
-      const report=await window.LunwenFormatter.inspect(file,rules,progress);
+      const report=await window.LunwenFormatter.inspect(file,rules,progress,{kinds});
       auditUI.render(report,file.name);
-      status('体检完成。发现 '+report.counts.issue+' 项明确差异。');
-    } catch(error) {auditUI.clear();status(friendlyError(error),true);}
+      go(3,true,focus || layoutFocus || '');
+      status(report.rows.length?'体检完成，发现 '+report.counts.issue+' 项明确差异。':'已完成结构检查。未设置格式规范。');
+    } catch(error) {auditUI.clear();go(2);advise(friendlyError(error));status(friendlyError(error),true);}
     finally {busy=false;$('progress').hidden=true;$('inspect').textContent='开始格式体检';controls();}
-  });
+  }
   $('run').addEventListener('click',()=>generate());
-  async function generate(selection=null,report=null) {
+  async function generate(selection=null,report=null,options={kinds}) {
     if(selection && (report!==auditUI.current || cloudMode()))return;
     if(selection && $('message').value.trim()) {
       $('repairStatus').textContent='有尚未发送的要求，请先发送并重新体检，或清空输入框。';return;
@@ -506,17 +641,20 @@
       }
       return;
     }
+    if(!warningsAccepted())return;
     if (!selection && !backendReady && !rows.some(row=>row.active)) {
       status('还没有指定要修改的格式。请先发送要求、选择预设或切换到全篇统一排版。',true);
       $('formatMode').scrollIntoView({block:'center'});
       return;
     }
+    discardResult(!!selection);
     busy = true; controls(); $('progress').hidden = false; $('runLabel').textContent = '正在整理…';
     // 浏览器卡顿兜底：处理超过 15 秒仍无结果时给出可操作提示（不打断处理）。
     const slowTimer = window.setTimeout(() => {
       if (!busy) return;
       $('largeFileHint').hidden = false;
-      $('largeFileHint').textContent = '处理时间较长，页面可能短暂无响应。请保持标签页在前台，不要重复点击；如超过 1 分钟仍无进展，请压缩论文图片、拆分文档或更换 Chrome / Edge 后重试。';
+      $('largeFileHint').textContent = '处理时间较长，请保持标签页在前台，勿重复点击。如超过 1 分钟仍无进展，可尝试压缩图片或拆分文档。';
+      advise($('largeFileHint').textContent);
     }, 15000);
     try {
       if (cloudMode()) {
@@ -527,20 +665,23 @@
           if(selection && $('repairStatus'))$('repairStatus').textContent=message+' '+Math.round(value)+'%';
         };
         const result=await window.LunwenFormatter.format(file,rules,selection?
-          (msg,value)=>update(msg,value*0.7):progress,selection);
+          (msg,value)=>update(msg,value*0.7):progress,selection,options);
+        let after;
         if(selection) {
           const output=new File([result.blob],result.name,{type:result.blob.type});
-          const after=await window.LunwenFormatter.inspect(output,rules,(_,value)=>update('正在复检新文件…',70+value*0.3));
+          after=await window.LunwenFormatter.inspect(output,rules,(_,value)=>update('正在复检新文件…',70+value*0.3),{...options,recheck:true});
           result.report.audit=window.LunwenAudit.compareReports(report,after,selection);
           $('repairStatus').textContent='已生成新文件并复检。上方仍为原稿体检结果，再次修复会从原稿开始。';
         }
         let persisted = false, saveFailed = false;
-        if ($('keepResult').checked) {
+        if ($('keepResult').checked && !isSample) {
           try {await window.LunwenLocalFiles.save({...result, opt_in:true}); persisted = true;} catch (_) {persisted = false; saveFailed = true;}
-        } else {
+        } else if(!isSample) {
           try {await window.LunwenLocalFiles.clear();} catch (_) {}
         }
-        window.LunwenDownloads.renderLocal($('result'), result, {persisted, saveFailed, rules});
+        window.LunwenDownloads.renderLocal($('result'), result, {persisted,saveFailed,rules,
+          actions:selection?{preview:i=>auditUI.preview(i,after),omit:id=>auditUI.omit(id)}:undefined});
+        go(5,false);
         if (window.LunwenMobileTabs) window.LunwenMobileTabs.setActive('result');
         // 成功完成后收起仅由“处理较慢”触发的临时提示，保留原有大文件预警。
         if ($('largeFileHint').textContent.startsWith('处理时间较长')) $('largeFileHint').hidden = true;
@@ -558,8 +699,11 @@
     }
     finally {window.clearTimeout(slowTimer); busy = false; $('progress').hidden = true; $('progress').value = 0; $('runLabel').textContent = '生成排版文件'; controls();}
   }
+  $('result').addEventListener('result-cleared',()=>{
+    discardResult(true);go(auditUI.current?3:file?2:1);advise('本机结果已清除。已下载的文件不受影响。');controls();
+  });
   $('useCloud').addEventListener('change', () => {
-    auditUI.clear();
+    discardResult();
     if (file && !cloudMode() && !/\.docx$/i.test(file.name)) {
       file = null; $('file').value = ''; $('fileName').textContent = '请重新选择 .docx 文件'; $('fileMeta').textContent = '本机处理仅支持 .docx';
     }
@@ -578,7 +722,7 @@
     const cloud = cloudMode();
     $('cloudOption').hidden = !backendReady;
     $('cloudPrivacy').hidden = !backendReady;
-    $('keepResultOption').hidden = cloud;
+    $('keepResultOption').hidden = isSample || cloud;
     $('pdfOption').hidden = !cloud;
     $('aiOption').hidden = !aiAvailable;
     $('aiPrivacy').hidden = !aiAvailable;
@@ -627,12 +771,28 @@
     $('localFallback').hidden = true; $('resume').hidden = true;
     modeUI(); restoreChat();
     try {
+      const requestRevision=revision;
       const result = await window.LunwenLocalFiles.latest();
-      if (result && !file && !busy) {
-        $('keepResult').checked = true;
-        window.LunwenDownloads.renderLocal($('result'), result, {persisted:true, rules});
-        status('已恢复本浏览器中上次生成的文件。');
-        controls();
+      if(result && !file && !busy && !chatting && requestRevision===revision && !$('message').value.trim()){
+        const box=$('cachedNotice');
+        const title=el('span','上次保存在本机的文件　'+result.name+' · '+new Date(result.created_at).toLocaleString('zh-CN',{hour12:false}));
+        const open=el('button','查看上次结果','text-button');
+        open.type='button';
+        open.onclick=()=>{
+          if(file || busy || requestRevision!==revision || result.expires_at<=Date.now()){
+            box.hidden=true;box.replaceChildren();advise('该结果已过期或工作台已有新的选择。');return;
+          }
+          box.hidden=true;box.replaceChildren();
+          window.LunwenDownloads.renderLocal($('result'), result, {persisted:true,rules:result.report.rules});
+          $('result').prepend(el('p','这是上次主动保存的结果，未使用本次工作台设置。','journey-note'));
+          go(5);controls();
+        };
+        const clear=el('button','清除缓存','text-button');clear.type='button';
+        clear.onclick=async()=>{
+          try{await window.LunwenLocalFiles.clear();box.hidden=true;box.replaceChildren();}
+          catch{advise('清理失败，请在浏览器设置中删除本站数据。');}
+        };
+        box.replaceChildren(title,open,clear);box.hidden=false;
       }
     } catch (_) {}
   }
@@ -675,5 +835,49 @@
       await startLocal('云端增强暂不可用（' + friendlyError(error) + '）。已切换为本机规则解析，文档仍在当前浏览器内处理。');
     }
   }
-  boot();
+  // Focused tools pass only a known topic, a catalog id or a small set of bounded numbers.
+  const params=new URLSearchParams(location.search);
+  const tool=params.get('tool');
+  const layoutFocus=({images:'图片与题注',tables:'表格',pages:'分页与页码'})[tool];
+  $('demoEntry').onclick=()=>{
+    if(busy||chatting)return;
+    $('startJourney').click();
+    if(!file && $('result').hidden)$('loadSample').click();
+  };
+  $('originalSample').onclick=()=>{
+    if(!isSample||!file)return;
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(file);link.download=file.name;
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  };
+  function launchTool(){
+    if(!connected || !['demo','margins','images','tables','references','pages','schools','feedback'].includes(tool))return;
+    try{window.history.replaceState(null,'',location.pathname);}catch(_){}
+    if(tool==='feedback'){$('feedbackEntry').click();return;}
+    if(tool==='schools'){
+      const requested=window.LunwenSchools.find(s=>s.id===params.get('school'));
+      document.querySelector('.launch-actions [data-school-library]').click();
+      if(requested){
+        $('schoolSelect').value=requested.id;
+        $('schoolSelect').dispatchEvent(new Event('change'));
+      }
+      return;
+    }
+    if(tool==='demo'){$('demoEntry').click();return;}
+    $('startJourney').click();go(1,false);
+    if(layoutFocus){
+      advise('选择论文后可直接体检。将优先显示“'+layoutFocus+'”中的可选操作与核对提示。');
+      return;
+    }
+    function bounded(key,low,high,def){
+      const value=params.get(key);
+      return value && /^\d{1,2}(?:\.\d{1,2})?$/.test(value) && +value>=low && +value<=high?+value:def;
+    }
+    const draft=tool==='margins'?'页边距上'+bounded('top',0.5,6,2.5)+'厘米，下'+bounded('bottom',0.5,6,2.5)+'厘米，左'+bounded('left',0.5,6,3)+'厘米，右'+bounded('right',0.5,6,3)+'厘米。':
+      '参考文献悬挂缩进'+bounded('indent',0,5,2)+'字符。';
+    $('message').value=draft;invalidateDraft();
+    advise('已带入待确认的要求。'+draft+'选择论文后可继续编辑。');
+  }
+  boot().then(launchTool);
 })();

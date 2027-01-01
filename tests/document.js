@@ -122,6 +122,78 @@ async function run() {
     keptDoc.getElementsByTagNameNS('*','extent')[0].getAttribute('cx')==='2000000','只写入所选同页属性，图片尺寸和其他题注保持不动');
   const inherit=await LunwenFormatter.inspect(sample,LunwenRules.parse('正文宋体小四').rules);
   check(inherit.counts.pass>0 && !inherit.counts.issue,'体检解析 Word 的默认和继承样式');
+  const tricky=await make(simple('1.1研究背景')+simple('1.2.3研究方法')+simple('[1]指出该方法存在局限。')+simple('1.2亿元的投入')+
+    simple('1.5%的受访者')+simple('图1显示数据变化。')+simple('研究可见[1-3]')+simple('参考文献')+simple('[1] 张某. 文献[J].')+simple('[3] 李某. 文献[J].')+
+    '<w:p><w:r><w:t>含交叉引用的正文</w:t></w:r><w:fldSimple w:instr="REF test"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>'+
+    '<w:p><w:r><w:br w:type="page"/><w:br w:type="page"/></w:r></w:p>'+
+    '<w:sectPr><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>');
+  const trickyRules=LunwenRules.parse('正文宋体，二级标题黑体，三级标题楷体，参考文献悬挂缩进2字符，页边距上、下2.5厘米，左、右3厘米。').rules;
+  const tr=await LunwenFormatter.inspect(tricky,trickyRules);
+  check(tr.previews.get(0).kind==='heading2' && tr.previews.get(1).kind==='heading3' && [2,3,4,5].every(i=>tr.previews.get(i).kind==='body'),'无空格多级标题、段首引文、小数与计量单位分别识别');
+  check(tr.items.some(x=>x.title.includes('文献编号 [2]')) && tr.items.some(x=>x.title.includes('分页设置叠加')),'定位引用区间缺号和连续分页符');
+  check(tr.coverage.excluded['域代码或交叉引用']===1 && tr.items.some(r=>r.index===10 && r.group==='跳过的段落') && !JSON.stringify(tr).includes('含交叉引用的正文'),'域段落单列保护范围，报告不导出预览原文');
+  const opts={kinds:new Map([[0,'body']])};
+  const reclassified=await LunwenFormatter.inspect(tricky,trickyRules,undefined,opts);
+  check(reclassified.items.some(r=>r.id==='p0:font' && r.target==='宋体') && reclassified.previews.get(1).kind==='heading3','人工纠正只对选中段落生效');
+  const marginSelection=new Set(tr.items.filter(r=>r.id?.startsWith('s0:')).map(r=>r.id));
+  const margins=await LunwenFormatter.format(tricky,trickyRules,undefined,marginSelection);
+  const marginFile=new File([margins.blob],'页边距.docx');
+  const marginDoc=xml(await part(await unzip(marginFile)));
+  check(['top','bottom','left','right'].map(k=>attr(marginDoc,'pgMar',k)).join(',')==='1417,1417,1701,1701' && marginSelection.size===4,'四向边距配置写入实际 Word XML');
+  const marginAfter=await LunwenFormatter.inspect(marginFile,trickyRules);
+  check(LunwenAudit.compareReports(tr,marginAfter,marginSelection).verified===4 && marginAfter.coverage.excluded['域代码或交叉引用']===1,'复检验证四侧值，保留未检查范围');
+  const demo=await LunwenSample.createDemo(),demoRules=LunwenSample.demoRules(),demoZip=await unzip(demo);
+  const demoScan=await LunwenFormatter.inspect(demo,demoRules);
+  check(demoScan.counts.issue>=6 && demoScan.items.some(r=>r.id==='p13:font' && r.before==='楷体'),'示例文档带有真实可修复差异');
+  const selectedLayout=new Set(['img0:inline','img0:fit','tbl0:fit','tbl0:header','tbl0:rows','tbl0:threeLines','s0:numStart','s0:numFmt','p14:headingKeep']);
+  check([...selectedLayout].every(id=>demoScan.items.some(r=>r.id===id && r.optional && r.state==='unknown')),'图片、三线表、页码和同页均按对象单独选择');
+  const layoutOpts={pageNumbers:new Map([[0,{fmt:'lowerRoman',start:3}]])};
+  const applied=await LunwenFormatter.format(demo,demoRules,undefined,selectedLayout,layoutOpts);
+  const layoutFile=new File([applied.blob],'跨页示例.docx'),layoutZip=await unzip(layoutFile),layoutDoc=xml(await part(layoutZip));
+  const layoutAfter=await LunwenFormatter.inspect(layoutFile,demoRules,undefined,layoutOpts);
+  const wpExtent=layoutDoc.getElementsByTagNameNS('*','extent')[0];
+  check(!layoutDoc.getElementsByTagNameNS('*','anchor').length && layoutDoc.getElementsByTagNameNS('*','inline').length===1 && +wpExtent.getAttribute('cx')===8312*635 && Math.abs(+wpExtent.getAttribute('cy')/+wpExtent.getAttribute('cx')-31/110)<0.00001,'浮动图转嵌入并按实际版心等比缩小');
+  check(attr(layoutDoc,'tblW','w')==='8312' && attr(layoutDoc,'gridCol','w')==='4156' && attr(layoutDoc,'tcW','w')==='4156' && first(layoutDoc,'tblHeader') && layoutDoc.getElementsByTagNameNS(W,'cantSplit').length===4,'表格列网格与单元格宽度一致、重复表头和禁止跨页断行');
+  check(attr(first(layoutDoc,'tblBorders'),'top','sz')==='12' && attr(first(layoutDoc,'tcBorders'),'bottom','sz')==='8' && attr(first(layoutDoc,'tblBorders'),'insideV','val')==='nil','三线表仅设置所选表格边线');
+  check(attr(layoutDoc,'pgNumType','fmt')==='lowerRoman' && attr(layoutDoc,'pgNumType','start')==='3' && attr(paragraphs(layoutDoc)[14],'keepNext','val')==='1','按节修改页码和标题同页');
+  check((await demoZip.file('word/footer1.xml').async('string'))===(await layoutZip.file('word/footer1.xml').async('string')) &&
+    (await demoZip.file('word/media/example.png').async('base64'))===(await layoutZip.file('word/media/example.png').async('base64')) &&
+    Array.from(xml(await part(demoZip)).getElementsByTagNameNS(W,'t'),t=>t.textContent).join('|')===Array.from(layoutDoc.getElementsByTagNameNS(W,'t'),t=>t.textContent).join('|'),'图片文件、页脚内容和全文字符原样保留');
+  check([...selectedLayout].every(id=>layoutAfter.passed.has(id)),'逐项回读图表、页面与分页选择');
+  const complex=await make((await part(demoZip)).split('<w:body>')[1].split('</w:body>')[0].replace('<w:tcPr>','<w:tcPr><w:gridSpan w:val="2"/>').replace('behindDoc="0"','behindDoc="1"').replaceAll('r:embed=','xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed=').replace('<w:footerReference w:type="default" r:id="rIdFooter"/>',''));
+  const guarded=await LunwenFormatter.inspect(complex,emptyRules);
+  check(!guarded.items.some(r=>/^(tbl0|img0):|:numFmt/.test(r.id)),'合并单元格、衬于文字下方的图和无页码域的节不开放几何修改');
+  const untouched=await LunwenFormatter.format(demo,demoRules);
+  const untouchedDoc=xml(await part(await unzip(untouched.blob)));
+  check(untouchedDoc.getElementsByTagNameNS('*','anchor').length===1 && attr(untouchedDoc,'tblW','w')==='10600' && !first(untouchedDoc,'pgNumType'),'常规排版不自动改动图片锚点、表格宽度或页码');
+  // Physical dimensions are checked against the output section, including selectively applied margins.
+  const resizing=new Set(['s0:left_cm','s0:right_cm','img0:fit','tbl0:fit']);
+  const resized=await LunwenFormatter.format(demo,demoRules,undefined,resizing);
+  const actualSize=await LunwenFormatter.inspect(new File([resized.blob],'版心.docx'),demoRules,undefined,{recheck:true});
+  const sizes=LunwenAudit.compareReports(demoScan,actualSize,resizing);
+  check(sizes.verified===4 && sizes.changes.filter(r=>r.id.endsWith(':fit')).every(r=>r.after==='15 cm'),'复检从新文档回读图片与表格实际尺寸，采用用户选中的边距');
+  const multiple=new JSZip(),baseSection='<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/>';
+  const relNS='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  multiple.file('[Content_Types].xml',await demoZip.file('[Content_Types].xml').async('string'));
+  multiple.file('word/_rels/document.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="first" Type="'+relNS+'/footer" Target="footer1.xml"/><Relationship Id="last" Type="'+relNS+'/footer" Target="footer2.xml"/></Relationships>');
+  multiple.file('word/footer1.xml','<w:ftr xmlns:w="'+W+'"><w:p><w:r><w:instrText> PAGE </w:instrText></w:r></w:p></w:ftr>');
+  multiple.file('word/footer2.xml','<w:ftr xmlns:w="'+W+'"><w:p><w:fldSimple w:instr=" NUMPAGES "/></w:p></w:ftr>');
+  const sect=(id,extra='')=>'<w:sectPr>'+(id?'<w:footerReference w:type="default" r:id="'+id+'"/>':'')+baseSection+extra+'</w:sectPr>';
+  const breakAt=pr=>'<w:p><w:pPr>'+pr+'</w:pPr></w:p>';
+  multiple.file('word/document.xml','<w:document xmlns:w="'+W+'" xmlns:r="'+relNS+'"><w:body>'+simple('摘要')+breakAt(sect('first'))+simple('第一章 绪论')+breakAt(sect('','<w:pgNumType w:fmt="upperRoman" w:start="5"/>'))+simple('附录')+sect('last')+'</w:body></w:document>');
+  const multi=new File([await multiple.generateAsync({type:'blob'})],'分节页码.docx');
+  const sectionsScan=await LunwenFormatter.inspect(multi,emptyRules);
+  check(sectionsScan.items.some(r=>r.id==='s0:numFmt') && sectionsScan.items.some(r=>r.id==='s1:numFmt') && !sectionsScan.items.some(r=>r.id==='s2:numFmt'),'页码建议遵循页脚继承关系，排除仅有 NUMPAGES 的节');
+  const pickNumber=new Set(['s1:numFmt','s1:numStart']),plan={pageNumbers:new Map([[1,{fmt:'decimal',start:'continue'}]])};
+  const numberFile=await LunwenFormatter.format(multi,emptyRules,undefined,pickNumber,plan);
+  const numbered=xml(await part(await unzip(numberFile.blob))),pageTypes=numbered.getElementsByTagNameNS(W,'pgNumType');
+  check(pageTypes.length===1 && attr(numbered,'pgNumType','fmt')==='decimal' && !pageTypes[0].hasAttributeNS(W,'start'),'只调整所选分节编号样式，续前节移除重启值');
+  const numAfter=await LunwenFormatter.inspect(new File([numberFile.blob],'连续页码.docx'),emptyRules,undefined,plan);
+  check(LunwenAudit.compareReports(sectionsScan,numAfter,pickNumber).verified===2,'页码复检使用生成时确认的目标，重新编号和续前节分别判断');
+  const partial=await make(simple('正文段落。')+'<w:p><w:r><w:t>嵌有域的段落</w:t></w:r><w:fldSimple w:instr="REF A"/></w:p>'+simple('目录'));
+  const protectedScan=await LunwenFormatter.inspect(partial,LunwenRules.parse('正文宋体，一级标题黑体，页面A4').rules);
+  check(protectedScan.coverage.text===3 && protectedScan.coverage.checked===1 && protectedScan.missing.includes('页面') && protectedScan.missing.includes('一级标题') && !protectedScan.counts.pass,'未匹配类别、继承值不明和受保护内容不冒充通过');
+  check(!JSON.stringify(protectedScan).includes('嵌有域的段落') && !JSON.stringify(sizes).includes('协作学习'),'体检与修复对比 JSON 均不含预览摘录');
   const container=document.createElement('section');
   LunwenDownloads.renderLocal(container,output);
   check(container.querySelector('.checklist-adjusted').textContent.includes('参考文献 · 4 段') && !container.querySelector('.checklist-adjusted').textContent.includes('图题') && container.querySelector('.checklist-preserved').textContent.includes('图题 · 未匹配'),'零命中的配置不计入已处理清单');

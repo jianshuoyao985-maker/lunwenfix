@@ -7,7 +7,7 @@ globalThis.LunwenRules = (() => {
   const fontPattern = 'Times\\s+New\\s+Roman|Arial|Calibri|Cambria|仿宋_GB2312|楷体_GB2312|方正小标宋(?:简体)?|微软雅黑|思源宋体|思源黑体|华文中宋|宋体|黑体|仿宋|楷体|等线';
   const numberPattern = '(?:\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十半])';
   const targets = {'一级标题':['heading1'],'章标题':['heading1'],'大标题':['heading1'],'主标题':['heading1'],'二级标题':['heading2'],'三级标题':['heading3'],'各级标题':['heading1','heading2','heading3'],'标题':['heading1','heading2','heading3'],'摘要正文':['abstract','englishAbstract'],'中文摘要正文':['abstract'],'英文摘要正文':['englishAbstract'],'中文摘要':['abstract'],'英文摘要':['englishAbstract'],'摘要':['abstract','englishAbstract'],'参考文献格式':['reference'],'参考文献':['reference'],'文献':['reference'],'GB/T 7714':['reference'],'GB/T7714':['reference'],'GB7714':['reference'],'图表题注':['caption','tableCaption'],'图题':['caption'],'表题':['tableCaption'],'图注':['caption'],'表注':['tableCaption'],'题注':['caption','tableCaption'],'关键词':['keyword'],'关键字':['keyword'],'表格文字':['table'],'表格':['table'],'正文部分':['body'],'论文正文':['body'],'正文':['body'],'全文':Object.keys(labels),'所有文字':Object.keys(labels),'页面':['page'],'页边距':['page']};
-  for (const term of ['摘要标题','参考文献标题','论文题目','小标题','页眉','页脚','页码','目录','封面','公式']) targets[term] = ['unsupported'];
+  for (const term of ['摘要标题','参考文献标题','论文题目','小标题','页眉','页脚','页码','目录','封面','公式','脚注','尾注','页尾','文本框']) targets[term] = ['unsupported'];
   for (const level of '四五六七八九456789') targets[level+'级标题']=['unsupported'];
   const targetKeys = Object.keys(targets).sort((a,b)=>b.length-a.length);
   const copy = value => JSON.parse(JSON.stringify(value));
@@ -140,19 +140,50 @@ globalThis.LunwenRules = (() => {
     if (Object.keys(patch).length) patch.enabled=true;
     return patch;
   }
-  function pageProperties(text) {
-    const patch={}; let m;
-    if (/A4/i.test(text)) patch.paper='A4';
-    if (/(?:页边距|页面)[^,;。\n]*保持(?:原样|不变)/.test(text)) return {paper:'keep',top_cm:null,bottom_cm:null,left_cm:null,right_cm:null};
-    const unit='(\\d+(?:\\.\\d+)?)\\s*(厘米|公分|cm|毫米|mm|英寸|inch)';
-    const cm = m => Number(m[1])*(/^(毫米|mm)$/i.test(m[2])?0.1:/^(英寸|inch)$/i.test(m[2])?2.54:1);
-    if ((m=text.match(new RegExp('(?:页边距|四周|四边|边距)(?:全部|统一|都|均|为|是|设为|改为|改成|[:\\s])*'+unit,'i')))) for (const k of ['top_cm','bottom_cm','left_cm','right_cm']) patch[k]=cm(m);
-    for (const [word,key] of [['页眉(?:距离?|到|离)?(?:页面?)?(?:顶端|顶部|上边缘)?','header_cm'],['页脚(?:距离?|到|离)?(?:页面?)?(?:底端|底部|下边缘)?','footer_cm'],['装订线(?:宽度)?','gutter_cm']]) {
-      const match=text.match(new RegExp(word+'(?:为|设为|改为|[:\\s])*'+unit,'i'));
-      if(match)patch[key]=Math.round(cm(match)*1000)/1000;
+  const marginKeys={上:'top_cm',下:'bottom_cm',左:'left_cm',右:'right_cm'};
+  const distance=/页眉(?:距离?|到|离)?(?:页面?)?(?:顶端|顶部|上边缘)?|页脚(?:距离?|到|离)?(?:页面?)?(?:底端|底部|下边缘)?|装订线(?:宽度)?/;
+  function protectedRequest(clause) {
+    const withoutDistances=clause.replace(new RegExp('(?:'+distance.source+')(?:为|设为|改为|[:\\s])*\\d+(?:\\.\\d+)?\\s*(?:厘米|公分|cm|毫米|mm|英寸|inch)','gi'),'');
+    return targetKeys.some(key=>targets[key][0]==='unsupported' && withoutDistances.includes(key));
+  }
+  function pageProperties(text,warnings=[]) {
+    const patch={};
+    const unit='(?:厘米|公分|cm|毫米|mm|英寸|inch)';
+    const num='\\d+(?:\\.\\d+)?',link='(?:全部|统一|均|都|各|为|是|改为|改成|设为|[:\\s])*';
+    const dir='[上下左右](?:侧|边距|边)?';
+    const group=dir+'(?:[、和与及,\\/\\s]*'+dir+')*';
+    const cm=(n,u)=>Math.round(Number(n)*(/^(毫米|mm)$/i.test(u)?0.1:/^(英寸|inch)$/i.test(u)?2.54:1)*1000)/1000;
+    function assign(k,value) {
+      if (k in patch && patch[k]!==value) warnings.push('同一侧页边距有多个值，采用最后一项，请核对页面设置。');
+      patch[k]=value;
     }
-    for (const [word,keys] of [['上下',['top_cm','bottom_cm']],['左右',['left_cm','right_cm']],['上',['top_cm']],['下',['bottom_cm']],['左',['left_cm']],['右',['right_cm']]]) {
-      if ((m=text.match(new RegExp(word+'(?:侧|边距|边)?(?:各|分别|都是|均为|为|是|改为|改成|设为|[:\\s])*'+unit,'i')))) for (const k of keys) patch[k]=cm(m);
+    for(const clause of text.split(/[,;。\n]+/)) {
+      if(protectedRequest(clause)) continue;
+      if (/\bA4\b/i.test(clause)) patch.paper='A4';
+      if (/(?:页边距|页面).*保持(?:原样|不变)/.test(clause)) {
+        Object.assign(patch,{paper:'keep',top_cm:null,bottom_cm:null,left_cm:null,right_cm:null});
+        continue;
+      }
+      let rest=clause.replace(new RegExp('('+distance.source+')'+link+'('+num+')\\s*('+unit+')','gi'),(_,word,n,u)=>{
+        assign(word.startsWith('页眉')?'header_cm':word.startsWith('页脚')?'footer_cm':'gutter_cm',cm(n,u));
+        return ' ';
+      });
+      // Keep a list with “分别” atomic. An incomplete list is never treated as a shared value.
+      rest=rest.replace(new RegExp('('+group+')\\s*分别'+link+'((?:'+num+'\\s*'+unit+'?[、和与及\\/\\s]*)+)','gi'),(_,words,values)=>{
+        const sides=words.match(/[上下左右]/g),numbers=[...values.matchAll(new RegExp('('+num+')\\s*('+unit+')?','gi'))];
+        const u=numbers.at(-1)?.[2];
+        if(!u || numbers.length!==sides.length)warnings.push('各方向与数值未能一一对应，请分别写明边距和单位。');
+        else sides.forEach((word,i)=>assign(marginKeys[word],cm(numbers[i][1],numbers[i][2]||u)));
+        return ' ';
+      });
+      const expression=new RegExp('('+group+'|页边距|四周|四边|边距)'+link+'('+num+')\\s*('+unit+')','gi');
+      rest=rest.replace(expression,(_,words,n,u)=>{
+        for(const side of words.match(/[上下左右]/g)||Object.keys(marginKeys)) assign(marginKeys[side],cm(n,u));
+        return ' ';
+      });
+      // Report each incomplete clause, even if an earlier clause supplied valid margins.
+      if(new RegExp('(?:'+group+'|页边距|四周|四边|边距)'+link+num).test(rest))
+        warnings.push('「'+clause+'」有边距数值或单位未明确。请为每组方向写明厘米或毫米。');
     }
     return patch;
   }
@@ -184,6 +215,9 @@ globalThis.LunwenRules = (() => {
     if (typeof message!=='string' || !message.trim() || message.length>6000) throw new Error('请填写 1–6000 字的格式要求。');
     let result=validate(rules),scopes=Array.isArray(context)&&context.length&&context.every(k=>labels[k])?context.slice():['body'];
     const text=message.normalize('NFKC')
+      .replace(/(目)\s+(录)|(封)\s+(面)|(页)\s+([眉脚码])|(脚|尾)\s+(注)/g,part=>part.replace(/\s/g,''))
+      .replace(/([上下左右](?:侧|边距|边)?)\s*,\s*(?=[上下左右])/g,'$1、')
+      .replace(/分别(?:为|是|设为)?[:\s]*\d+(?:\.\d+)?\s*(?:厘米|公分|cm|毫米|mm|英寸|inch)?(?:\s*,\s*\d+(?:\.\d+)?\s*(?:厘米|公分|cm|毫米|mm|英寸|inch)?){1,3}/gi,part=>part.replaceAll(',','、'))
       .replace(/第?([123一二三])级标题/g,(_,n)=>({'1':'一','2':'二','3':'三'}[n]||n)+'级标题')
       .replace(/一、二、三级标题|一二三级标题/g,'各级标题')
       .replace(/([一二三])级(?=[和与及、][一二三]级标题)/g,'$1级标题')
@@ -191,7 +225,7 @@ globalThis.LunwenRules = (() => {
     if (/^(?:请)?(?:只|仅)(?:要|需|把|将|改|调整|修改|设置|处理)|(?:其余|其它|其他).{0,6}(?:不变|原样|不动)/.test(text.trim())) {
       result.mode='selected';result.selected={};
     }
-    const pagePatch=pageProperties(text);
+    const pagePatch=pageProperties(text,warnings);
     const assigned=new Map();
     function apply(scope,patch) {
       for (const [key,val] of Object.entries(patch)) {
@@ -214,6 +248,11 @@ globalThis.LunwenRules = (() => {
     [...text.split(/[,;。\n]+/).entries()].forEach(([clauseIndex,rawClause])=>{
       const clause=rawClause.trim();
       if (!clause || /^\s*(?:其他|其它|其余).*(?:不变|原样|不动)\s*$/.test(clause)) return;
+      if (protectedRequest(clause)) {
+        pending=[];scopes=['unsupported'];
+        warnings.push(/页码/.test(clause)?'未按文字修改「'+clause+'」。已有自动页码可在体检的“图表与分页”中按节设置。':'已跳过「'+clause+'」。该范围受保护，请在 Word 中单独核对。');
+        return;
+      }
       if (/^(?:页眉|页脚|装订线)/.test(clause) && Object.keys(pageProperties(clause)).some(k=>['header_cm','footer_cm','gutter_cm'].includes(k)) && !/页码|字体|奇偶|加粗|居中/.test(clause)) return;
       const baseSize=()=>(result.sections[scopes[0]]||result.sections.body).size;
       const gb=/GB\s*\/?\s*T\s*7714|GB\s*7714|国标\s*7714/i.test(clause);
@@ -222,6 +261,10 @@ globalThis.LunwenRules = (() => {
         const ref={enabled:true,hanging:2};
         Object.assign(result.sections.reference,ref);selectFields(result,'reference',ref);
         notes.push('仅设置参考文献段落排版，不校验著录内容。');
+      }
+      if(/三线表|表头重复|重复表头|跨页断行|浮动图|图片.*嵌入|标题.*同页/.test(clause)) {
+        warnings.push('「'+clause+'」中的图表或分页操作需在体检的“图表与分页”中按对象选择。');
+        if(!/字体|字号|宋体|黑体|楷体|行距|首行|对齐|加粗|[一二三四五六七八]号/.test(clause)){pending=[];return;}
       }
       const matches=[...clause.matchAll(targetRe)];
       // 上一个分句遗留的并列目标，遇到本分句的新目标时不再沿用
@@ -288,7 +331,7 @@ globalThis.LunwenRules = (() => {
           apply(scope,patch);
         }
         scopes=active;clauseProps=props;
-        if (/三线表|斜体|颜色|红色|蓝色|下划线|分栏|横向|分页|大一点|小一点/i.test(content)) warnings.push('「'+clause+'」中仅应用已列出的格式；三线表、颜色、分页等要求尚需人工处理。');
+        if (/斜体|颜色|红色|蓝色|下划线|分栏|横向|分页|大一点|小一点/i.test(content)) warnings.push('「'+clause+'」中仅应用已列出的格式，其余要求请单独核对。');
       }
       // “楷体四号一级标题与二级标题”：把语序颠倒的属性同样应用到并列的尾随目标
       if (pending.length && pendingClause===clauseIndex && clauseProps) {
@@ -298,7 +341,7 @@ globalThis.LunwenRules = (() => {
       }
     });
     if (pending.length) warnings.push('请补充'+[...new Set(pending)].map(k=>labels[k]).join('、')+'的具体格式。');
-    result=validate(result);
+    result=validate(touched.size?result:rules);
     const rows=summary(result),changes=rows.filter(row=>touched.has(row.scope));
     const noteText=[...new Set(notes)].join(' ');
     return {rules:result,summary:rows,context:scopes.every(k=>labels[k])?scopes:['body'],changes,warnings:[...new Set(warnings)],engine:'local',reply:(changes.length?'已更新以下格式。可以继续补充，请核对格式清单。':'这句话暂时没有生成明确的格式修改。')+(noteText?' '+noteText:(changes.length?'':' 可以说“正文宋体小四，1.5 倍行距”。'))};

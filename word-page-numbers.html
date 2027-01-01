@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>论文分节与页码 · 排查重新编号和空白页｜论文 Fix</title>
+  <meta name="description" content="按节核对页码样式、起始值和分页设置，定位目录、摘要与正文之间的异常留白。使用论文 Fix 在浏览器本地处理 Word 文档，保留原稿。">
+  <link rel="canonical" href="https://lunwenfix.online/word-page-numbers.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css?v=review-2">
+  <link rel="stylesheet" href="./guides.css?v=review-2">
+  <script src="./site.js?v=review-2" defer></script>
+  <script src="./guides.js?v=review-2" defer></script>
+</head>
+<body data-tool="pages">
+  <aside id="complianceBanner" class="compliance-banner" aria-label="学术使用声明">
+    <div class="compliance-inner">
+      <p id="complianceMessage">本工具仅调整文档格式排版，不修改任何论文内容，不提供代写、降重等学术不端相关服务。</p>
+      <p id="complianceCompact" hidden>学术使用声明</p>
+      <button id="complianceToggle" class="compliance-toggle" type="button" aria-expanded="true" aria-controls="complianceMessage" hidden>收起</button>
+    </div>
+  </aside>
+  <header class="topbar main-header guide-header">
+    <a class="brand" href="./" aria-label="论文 Fix 首页"><img class="brand-icon" src="./favicon.svg" width="38" height="38" alt=""><span>论文<span class="brand-fix">Fix</span></span></a>
+    <a class="guide-return" href="./index.html#tools">全部排版工具</a>
+  </header>
+  <main class="guide-main">
+    <section class="guide-lead">
+      <div>
+        <p class="guide-eyebrow">论文排版工具　/　06</p>
+        <h1>论文分节与页码</h1>
+        <p>按节核对页码样式、起始值和分页设置，定位目录、摘要与正文之间的异常留白。</p>
+        <a class="button guide-cta" id="useTool" href="./index.html?tool=pages">检查分节页码 <span aria-hidden="true">→</span></a>
+        <p class="guide-local">本机处理 · .docx · 最大 40 MB</p>
+      </div>
+      <div class="tool-demo"><div class="numbers-demo"><div><b>摘要</b><i></i><i></i><i></i><span>I</span></div><div><b>目录</b><i></i><i></i><i></i><span>II</span></div><div><b>正文</b><i></i><i></i><i></i><span>1</span></div><div><b>正文</b><i></i><i></i><i></i><span>2</span></div></div><p class="guide-footnote">示例 · 前置页用罗马数字，正文另起一节，从 1 开始。</p></div>
+    </section>
+    <section class="guide-steps">
+      <h2>排查重新编号和空白页</h2>
+      <ol>
+        <li><h3>检查是否已有页码</h3><p>文档需已有可识别的自动 PAGE 域。没有自动页码时，先在 Word 中为对应节插入页码。</p></li>
+        <li><h3>设置对应的节</h3><p>在“图表与分页”选择当前节，按规范使用罗马或阿拉伯数字。起始值可以指定，连续章节也可以续前节。</p></li>
+        <li><h3>核对空白页来源</h3><p>手动分页与段前分页叠加、连续空段、奇偶页分节都可能产生留白。查看提示位置，在打印预览确认后再处理。</p></li>
+      </ol>
+    </section>
+    <aside class="guide-caution"><strong>提交前请核对</strong><p>工具保留分节符、页眉页脚文字与域代码。域自带的格式开关、首页不同和奇偶页设置可能影响最终显示。</p></aside>
+    <nav class="guide-more" aria-label="相关工具">
+      <a href="./school-templates.html">学校论文模板库 ↗</a>
+      <a href="./format-check.html">论文格式体检 ↗</a>
+    </nav>
+  </main>
+  <footer class="site-footer guide-footer">
+    <a href="./">论文 Fix 首页</a><a href="./updates.html">更新与测试</a><a href="./privacy.html">隐私政策</a><a href="./disclaimer.html">免责声明</a>
+  </footer>
+</body>
+</html>

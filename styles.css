@@ -1199,7 +1199,7 @@ label.audit-row { cursor: pointer; }
 label.audit-row:hover { background: var(--wash); }
 .audit-row input { width: 19px; height: 19px; margin: 0; accent-color: var(--green); }
 .audit-detail { display: grid; gap: 2px; }
-div.audit-row .audit-detail { grid-column: 1/-1; }
+.audit-row:not(:has(input[type=checkbox])) .audit-detail { grid-column: 1/3; }
 .audit-detail small, .audit-hint { color: var(--muted); font-size: 13px; }
 .audit-delta { text-align: right; color: var(--muted); }
 .audit-delta strong, .verified { color: var(--green); }

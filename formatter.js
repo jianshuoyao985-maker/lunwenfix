@@ -7,6 +7,14 @@ window.LunwenFormatter = (() => {
   const ORDER={
     pPr:'pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange'.split(' '),
     rPr:'rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange'.split(' '),
+    tbl:'tblPr tblGrid tr'.split(' '),
+    tr:'tblPrEx trPr tc'.split(' '),
+    tc:'tcPr p tbl'.split(' '),
+    tblPr:'tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar tblLook tblCaption tblDescription tblPrChange'.split(' '),
+    tcPr:'cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers tcPrChange'.split(' '),
+    trPr:'cnfStyle divId gridBefore gridAfter wBefore wAfter cantSplit trHeight tblHeader tblCellSpacing jc hidden ins del trPrChange'.split(' '),
+    tblBorders:'top left start bottom right end insideH insideV'.split(' '),
+    tcBorders:'top left start bottom right end insideH insideV tl2br tr2bl'.split(' '),
     sectPr:'headerReference footerReference footnotePr endnotePr type pgSz pgMar paperSrc pgBorders lnNumType pgNumType cols formProt vAlign noEndnote titlePg textDirection bidi rtlGutter docGrid printerSettings sectPrChange'.split(' ')
   };
   const all=(node,name,ns=W)=>Array.from(node.getElementsByTagNameNS(ns,name));
@@ -93,6 +101,7 @@ window.LunwenFormatter = (() => {
   function classify(text,info,region) {
     if(info.kind==='protected')return ['protected',region];
     // 静态目录条目（点线/省略号 + 页码）不参与重排，避免破坏目录。
+    if(/^\d{1,2}(?:[.．]\d{1,2}){3,}(?:\s|[、\u3400-\u9fff])/.test(text) && text.length<=70 && !/[。！？；]/.test(text))return ['protected',region];
     if(/^.{0,70}(?:\.{3,}|…{2,})\s*\d{1,4}\s*$/.test(text))return ['protected',region];
     const compact=text.replace(/\s+/g,'');
     if(/^(Abstract|英文摘要)$/i.test(compact))return ['heading1','englishAbstract'];
@@ -102,16 +111,24 @@ window.LunwenFormatter = (() => {
     if(/^(参考文献|References)$/i.test(compact))return ['heading1','reference'];
     if(/^(致谢|附录[A-Z一二三四五0-9]*|目录)$/i.test(compact))return [compact==='目录'?'protected':'heading1','body'];
     if(/^(关键词|关键字|Key\s*words)\s*[:：]/i.test(text))return ['keyword','body'];
-    if(/^\s*\[\d+\]/.test(text))return ['reference',region];
     if(info.kind)return [info.kind,'body'];
-    if(text.length<140 && !/[。！？；]$/.test(text)) {
+    // A bracketed number in the running text is often a citation, not a bibliography entry.
+    if(/^\s*\[\d+\]/.test(text)) {
+      const tail=text.replace(/^\s*\[\d+\]\s*/,'');
+      if(region==='reference' || /\[[JMDCRSNPEZ](?:\/OL)?\]/i.test(tail) ||
+        (/^\s*\[\d+\]\s+\S/.test(text) && !/^(?:指出|说明|显示|认为|表明|提出|研究|发现|中|的|给出|证明|和|与|是|亦|对|所|可)|[。！？；]$/.test(tail)))
+        return ['reference',region];
+      return [region,region];
+    }
+    if(text.length<140 && !/[。！？；]$/.test(text) && !/^(?:图|表)\s*\d+(?:[.．-]\d+)*\s*(?:所示|显示|表明|说明|可知|展示|中|的|为|给出)/.test(text)) {
       if(/^(图|Fig(?:ure)?\.?)\s*\d+/i.test(text))return ['caption',region];
       if(/^(表|Table)\s*\d+/i.test(text))return ['tableCaption',region];
     }
     if(text.length<=70&&!/[。！？；]/.test(text)) {
       if(/^第[一二三四五六七八九十百0-9]+[章节]\s*\S/.test(text)||/^[一二三四五六七八九十]+[、．.]\s*\S/.test(text))return ['heading1','body'];
-      const m=text.match(/^(\d{1,2}(?:[.．]\d{1,2}){0,2})(?:[、.]?\s+)(\S.+)$/);
-      if(m&&!/^[%％\d]/.test(m[2]))return ['heading'+(m[1].split(/[.．]/).length),'body'];
+      const m=text.match(/^([1-9]\d?(?:[.．]\d{1,2}){0,2})(?:[、.．]?\s+|(?<=[.．]\d{1,2})(?=[\u3400-\u9fff]))(\S.*)$/);
+      if(m&&!/^(?:[%％\d.．]|年|月|日|元|个|倍|万|亿|毫米|厘米|米|公斤|千克|小时|分钟|秒|个百分点|以上|以下|左右|至|到|[a-z]{1,3}\b)/i.test(m[2])&&!/[，,；;：:]/.test(m[2]))
+        return ['heading'+m[1].split(/[.．]/).length,'body'];
     }
     return [region,region];
   }
@@ -355,8 +372,8 @@ window.LunwenFormatter = (() => {
     return raw;
   }
 
-  // Optional pagination hints: only the paragraph property is changed. Drawings,
-  // image anchors, table geometry and field codes are never rewritten.
+  // Keep captions with their objects using paragraph properties. Separate, explicit
+  // layout choices for simple images and tables are handled by layout.js.
   const WP='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
   function linkedLayout(p,i,plain,field,pageBreak) {
     if(field || pageBreak || ancestor(p,'tc') || ancestor(p,'txbxContent') || direct(direct(p,'pPr'),'sectPr') ||
@@ -372,7 +389,7 @@ window.LunwenFormatter = (() => {
   }
   const sides=['top','bottom','left','right','header','footer','gutter'];
   // The same walk classifies and protects paragraphs for both inspection and editing.
-  async function processDocument(file,inputRules,onProgress=()=>{},selection=null,inspectOnly=false) {
+  async function processDocument(file,inputRules,onProgress=()=>{},selection=null,inspectOnly=false,options={}) {
     const rules=window.LunwenRules.validate(inputRules);
     const {zip,doc,root,body}=await readDocument(file,onProgress);
     const before=inspectOnly?null:fingerprint(root),styles=stylesIndex(zip.file('word/styles.xml')?await zip.file('word/styles.xml').async('string'):null);
@@ -385,6 +402,9 @@ window.LunwenFormatter = (() => {
     const sections=all(body,'sectPr').filter(s=>!ancestor(s,'sectPrChange')&&!ancestor(s,'pPrChange'));
     const audit=inspectOnly?window.LunwenAudit.create({all,direct,ancestor,attr,readProperties,M,styles,sections,paragraphs,plain,body,coverEnd,page,rules}):null;
     const selected=(prefix,patch)=>selection ? Object.fromEntries(Object.entries(patch).filter(([key])=>selection.has(prefix+':'+key))) : patch;
+    const layoutContext={all,direct,ancestor,attr,set,ensure,remove,xml,W,WP,zip,sections,body,paragraphs,plain,coverEnd,page,selection,options,styles,
+      blocked:new Set(),headings:new Set()};
+    const skip=(i,reason)=>{count(preserved,reason);audit?.exclude(i,reason);};
     let region='body',fieldDepth=0;
     for(let i=0;i<paragraphs.length;i++) {
       if(i%80===0){
@@ -397,10 +417,13 @@ window.LunwenFormatter = (() => {
       for(const f of fields)fieldDepth=Math.max(0,fieldDepth+(attr(f,'fldCharType')==='begin'?1:attr(f,'fldCharType')==='end'?-1:0));
       const pageBreak=all(p,'br').some(br=>attr(br,'type')==='page');
       const objectParagraph=isField||['drawing','pict','object','ins','del'].some(k=>all(p,k).length)||all(p,'oMath',M).length||all(p,'oMathPara',M).length||ancestor(p,'txbxContent');
+      if(isField || ancestor(p,'ins') || ancestor(p,'del') || ancestor(p,'txbxContent') ||
+        ['ins','del','moveFrom','moveTo','object','pict','pPrChange','rPrChange'].some(k=>all(p,k).length) ||
+        all(p,'oMath',M).length || all(p,'oMathPara',M).length)layoutContext.blocked.add(i);
       audit?.observe(p,i,isField,pageBreak);
       const linkId='p'+i+':keepNext';
       let linked=false;
-      if(i>=coverEnd && (audit || selection?.has(linkId)) && (!text || (p.nextElementSibling?.localName==='tbl' && styleInfo(p,styles).kind!=='protected'))) {
+      if(i>=coverEnd && !layoutContext.blocked.has(i) && (audit || selection?.has(linkId)) && (!text || (p.nextElementSibling?.localName==='tbl' && styleInfo(p,styles).kind!=='protected'))) {
         const link=linkedLayout(p,i,plain,isField,pageBreak);
         if(link && audit)audit.linked(p,i,linkId,link);
         if(link && selection?.has(linkId)) {
@@ -410,28 +433,38 @@ window.LunwenFormatter = (() => {
         }
       }
       if(!text){
-        if(objectParagraph) count(preserved,'图片、公式或域段落');
+        if(objectParagraph) skip(i,'图片、公式或域段落');
         else count(preserved,pageBreak?'分页符':'空段');
         continue;
       }
       if(i<coverEnd){
-        count(preserved,'封面或前置信息');
+        skip(i,'封面或前置信息');
         continue;
       }
-      if(objectParagraph){
-        count(preserved,'域、修订、公式或图形段落');
+      if(objectParagraph || layoutContext.blocked.has(i)){
+        const reason=isField?'域代码或交叉引用':all(p,'drawing').length?'图文混排':all(p,'oMath',M).length?'公式段落':'修订或其他对象';
+        skip(i,reason);
         continue;
       }
       const info=styleInfo(p,styles);let kind;
-      if(ancestor(p,'tc'))kind='table';else [kind,region]=classify(text,info,region);
+      if(ancestor(p,'tc'))kind='table';
+      else {
+        const previous=region;
+        [kind,region]=classify(text,info,region);
+        const override=options.kinds?.get(i);
+        if(kind!=='protected' && !info.numbered && Object.hasOwn(rules.sections,override) && override!=='table') {
+          kind=override;region=previous;
+        }
+      }
       if(kind==='protected'){
-        count(preserved,'目录、封面标题或其他受保护标题');
+        skip(i,'目录、封面标题或其他受保护标题');
         continue;
       }
       if(kind==='body'&&info.numbered){
-        count(preserved,'自动编号列表');
+        skip(i,'自动编号列表');
         continue;
       }
+      if(kind.startsWith('heading') && !pageBreak && !direct(direct(p,'pPr'),'sectPr'))layoutContext.headings.add(i);
       if(audit) {audit.paragraph(p,i,kind,info,patches[kind]);continue;}
       const style=selected('p'+i,patches[kind]);
       if(!Object.keys(style).length){
@@ -442,6 +475,7 @@ window.LunwenFormatter = (() => {
       formatParagraph(p,style,!selection && rules.mode==='full',kind.startsWith('heading'));count(formatted,kind);
     }
     if(audit) {
+      await window.LunwenLayout.process(layoutContext,audit);
       const report=await audit.finish(zip,xml);
       onProgress('体检完成。',100);
       return report;
@@ -459,8 +493,10 @@ window.LunwenFormatter = (() => {
       }
     }
     onProgress('正在校验正文结构…',86);
+    if(before!==fingerprint(root))throw new Error('正文结构校验未通过，已停止输出，请保留原稿。');
+    const layout=selection?await window.LunwenLayout.process(layoutContext,null):[];
     const output=new XMLSerializer().serializeToString(doc);
-    if(before!==fingerprint(xml(output).documentElement))throw new Error('正文结构校验未通过，已停止输出，请保留原稿。');
+    if((layout.length?fingerprint(root):before)!==fingerprint(xml(output).documentElement))throw new Error('文件回读校验未通过，已停止输出。');
     zip.file('word/document.xml',output,{createFolders:false});
     onProgress('正在打包排版文件…',90);
     let blob;
@@ -476,9 +512,9 @@ window.LunwenFormatter = (() => {
     const notes=['正文内容结构校验通过。其他文件部件保留。',coverEnd?'已跳过识别到的封面和前置信息，请核对版式。':'未确认封面范围，请在 Word 或 WPS 中核对首页。'];
     if (formatted.reference) notes.push('参考文献仅处理段落排版，未核验著录内容。');
     return {blob,name:file.name.replace(/\.docx$/i,'')+'_格式整理.docx',original_name:file.name,created_at:Date.now(),expires_at:Date.now()+86400000,
-      report:{content_unchanged:true,formatted,preserved,pageSections,coverDetected:coverEnd>0,rules,notes}};
+      report:{content_unchanged:true,formatted,preserved,layout,pageSections,coverDetected:coverEnd>0,rules,notes}};
   }
-  const format=(file,rules,progress,selection)=>processDocument(file,rules,progress,selection);
-  const inspect=(file,rules,progress)=>processDocument(file,rules,progress,null,true);
+  const format=(file,rules,progress,selection,options)=>processDocument(file,rules,progress,selection,false,options);
+  const inspect=(file,rules,progress,options)=>processDocument(file,rules,progress,null,true,options);
   return {format,inspect,extractTemplate,readGuidelines,MIME};
 })();

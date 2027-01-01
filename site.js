@@ -52,14 +52,14 @@
     window.scrollTo(0, 0);
     app.querySelector('.intro h1').focus({preventScroll: true});
     if (mobileTabs) {
-      window.LunwenMobileTabs?.setActive('uploadPanel');
+      window.LunwenJourney?.resume();
       mobileTabs.hidden = false;
       dockMobileTabs();
     }
   }
   if (start) start.addEventListener('click', showApp);
-  // 首次访问 / 刷新始终回到启动页，并回到顶部，避免浏览器恢复上次滚动位置。
-  if (launch && app) {
+  // Preserve incoming links to landing sections while keeping a fresh workspace at the top.
+  if (launch && app && !['#tools','#questions','#howItWorks'].includes(location.hash)) {
     window.scrollTo(0, 0);
     window.addEventListener('pageshow', event => {if (event.persisted) window.scrollTo(0, 0);});
   }
@@ -95,6 +95,9 @@
     $('launchMain').focus({preventScroll:true});
   }
   function jumpTo(section) {
+    if($('mainContent')?.getAttribute('aria-busy')==='true')return;
+    if(['chatPanel','formatPanel','capabilityCard','uploadPanel'].includes(section))
+      window.LunwenJourney?.go(['chatPanel','formatPanel'].includes(section)?2:1,false);
     const target=$(section);
     if(!target)return;
     const title=target.querySelector('h2,summary')||target;
@@ -199,67 +202,9 @@
       window.addEventListener('resize', requestDock);
       window.addEventListener('pageshow', requestDock);
     }
-    const buttons = Array.from(mobileTabs.querySelectorAll('[data-mobile-target]'));
-    const mobileRun = $('mobileRun'), run = $('inspect') || $('run');
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const setActive = targetId => {
-      if(!app.hidden && ['uploadPanel','chatPanel','formatPanel'].includes(targetId))markSection('#'+targetId);
-      if (mobileRun) {
-        if (targetId==='auditPanel')mobileRun.setAttribute('aria-current','true');
-        else mobileRun.removeAttribute('aria-current');
-      }
-      buttons.forEach(button => {
-        const active = button.dataset.mobileTarget === targetId;
-        button.classList.toggle('is-active', active);
-        if (active) button.setAttribute('aria-current', 'true');
-        else button.removeAttribute('aria-current');
-      });
-    };
-    const go = targetId => {
-      const target = document.getElementById(targetId);
-      if (!target) return;
-      if (target.hidden) {
-        if (targetId === 'result') {
-          setActive('formatPanel');
-          const anchor = $('run') || $('formatPanel');
-          if (anchor) anchor.scrollIntoView({behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center'});
-          const status = $('status');
-          if (status) {
-            status.textContent = '还没有生成结果，请先确认格式并点击“生成排版文件”。';
-            status.classList.remove('error');
-          }
-        }
-        return;
-      }
-      const heading = target.querySelector('h2');
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({preventScroll: true});
-      }
-      target.scrollIntoView({behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start'});
-      setActive(targetId);
-    };
-    buttons.forEach(button => button.addEventListener('click', () => go(button.dataset.mobileTarget)));
-    if (mobileRun && run) {
-      const syncRun = () => {
-        mobileRun.disabled = run.disabled;
-        const busy = /正在整理|正在体检/.test(run.textContent);
-        const label = mobileRun.querySelector('.mobile-tab-label');
-        if (label) label.textContent = busy ? '处理中' : run.id==='inspect'?'体检':'生成';
-        mobileRun.classList.toggle('is-active', busy);
-      };
-      new MutationObserver(syncRun).observe(run, {attributes:true, childList:true, subtree:true, characterData:true});
-      syncRun();
-      mobileRun.addEventListener('click', () => {
-        if(mobileRun.disabled)return;
-        if($('auditPanel') && !$('auditPanel').hidden && !$('message').value.trim())go('auditPanel');
-        else run.click();
-      });
-    }
-    const result = $('result');
-    if (result) new MutationObserver(() => {if (!result.hidden) setActive('result');}).observe(result, {attributes:true, attributeFilter:['hidden']});
-    // 供论文处理逻辑在生成完成后同步手机端底栏状态。
-    window.LunwenMobileTabs = {setActive};
+    window.LunwenMobileTabs = {setActive:target=>{
+      if(!app.hidden)markSection('#'+target);
+    }};
   }
 
   /* ---------- 文档损坏等未捕获异常的统一友好提示 ---------- */

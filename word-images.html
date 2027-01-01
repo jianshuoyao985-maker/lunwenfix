@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>论文图片跑位修复 · 检查浮动图片与版心｜论文 Fix</title>
+  <meta name="description" content="改行距、页边距后，浮动图片可能偏离图题。先确认锚点与可用宽度，再决定是否改变环绕方式。使用论文 Fix 在浏览器本地处理 Word 文档，保留原稿。">
+  <link rel="canonical" href="https://lunwenfix.online/word-images.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css?v=review-2">
+  <link rel="stylesheet" href="./guides.css?v=review-2">
+  <script src="./site.js?v=review-2" defer></script>
+  <script src="./guides.js?v=review-2" defer></script>
+</head>
+<body data-tool="images">
+  <aside id="complianceBanner" class="compliance-banner" aria-label="学术使用声明">
+    <div class="compliance-inner">
+      <p id="complianceMessage">本工具仅调整文档格式排版，不修改任何论文内容，不提供代写、降重等学术不端相关服务。</p>
+      <p id="complianceCompact" hidden>学术使用声明</p>
+      <button id="complianceToggle" class="compliance-toggle" type="button" aria-expanded="true" aria-controls="complianceMessage" hidden>收起</button>
+    </div>
+  </aside>
+  <header class="topbar main-header guide-header">
+    <a class="brand" href="./" aria-label="论文 Fix 首页"><img class="brand-icon" src="./favicon.svg" width="38" height="38" alt=""><span>论文<span class="brand-fix">Fix</span></span></a>
+    <a class="guide-return" href="./index.html#tools">全部排版工具</a>
+  </header>
+  <main class="guide-main">
+    <section class="guide-lead">
+      <div>
+        <p class="guide-eyebrow">论文排版工具　/　03</p>
+        <h1>论文图片跑位修复</h1>
+        <p>改行距、页边距后，浮动图片可能偏离图题。先确认锚点与可用宽度，再决定是否改变环绕方式。</p>
+        <a class="button guide-cta" id="useTool" href="./index.html?tool=images">检查图片位置 <span aria-hidden="true">→</span></a>
+        <p class="guide-local">本机处理 · .docx · 最大 40 MB</p>
+      </div>
+      <div class="tool-demo"><div class="image-demo"><div class="image-example"><span>研究设计</span><div class="figure-placeholder"><i></i><i></i><i></i><i></i></div><strong>图 1　分组数据</strong></div></div><button type="button" id="demoToggle" class="button outline" aria-pressed="false">模拟嵌入型</button></div>
+    </section>
+    <section class="guide-steps">
+      <h2>检查浮动图片与版心</h2>
+      <ol>
+        <li><h3>定位可疑图片</h3><p>选择 .docx，进入格式体检。通过“图表与分页”查看可选操作，在“手动核对”查看浮动图和超出版心的提示。</p></li>
+        <li><h3>选择适合的操作</h3><p>对独占一段的普通浮动图，可转为嵌入型。大图可按所在节的可用宽度等比缩小，图像源文件保持原样。</p></li>
+        <li><h3>复查图题和分页</h3><p>对于已有的嵌入图，可选与紧随的图题同页。打开输出文件，检查图片下方的题注、图中标签和页面留白。</p></li>
+      </ol>
+    </section>
+    <aside class="guide-caution"><strong>提交前请核对</strong><p>文字环绕、背景图、组合图形或旋转图可能依赖精确定位。遇到复杂对象时会保留原设置或仅提示风险。</p></aside>
+    <nav class="guide-more" aria-label="相关工具">
+      <a href="./three-line-table.html">Word 三线表 ↗</a>
+      <a href="./reference-indent.html">参考文献悬挂缩进 ↗</a>
+    </nav>
+  </main>
+  <footer class="site-footer guide-footer">
+    <a href="./">论文 Fix 首页</a><a href="./updates.html">更新与测试</a><a href="./privacy.html">隐私政策</a><a href="./disclaimer.html">免责声明</a>
+  </footer>
+</body>
+</html>

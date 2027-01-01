@@ -2,12 +2,17 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const R = require('../rules.js');
 const schools = require('../school-templates.js');
-test('学校模板编号唯一，每次都生成独立且有效的全篇配置', () => {
+test('学校模板编号唯一，每次生成独立有效的配置，公开来源仅启用明示属性', () => {
   assert.equal(new Set(schools.map(item=>item.id)).size,schools.length);
   for (const school of schools) {
     const first=school.create(), second=school.create();
     assert.deepEqual(R.validate(first),first);
-    assert.equal(first.mode,'full');
+    if(school.id==='shnu')assert.equal(first.mode,'full');
+    else {
+      assert.match(school.source,/^https:\/\/[\w.-]+\.edu\.cn\//);
+      assert.equal(first.mode,'selected');
+      assert.ok(R.summary(first).some(r=>r.active) && R.summary(first).some(r=>!r.active));
+    }
     first.sections.body.line.value=3;
     first.page.left_cm=6;
     assert.deepEqual(second,school.create());
@@ -95,4 +100,68 @@ test('页眉页脚距离、装订线与旧模板兼容，不调整内容',()=>{
   assert.equal(response.warnings.length,0);
   assert.throws(()=>R.parse('装订线7厘米',old));
   assert.ok(R.parse('页脚居中',old).warnings.length);
+});
+
+test('顿号并列、相邻方向、混合单位和分别指定的页边距',()=>{
+  assert.deepEqual(patch('页边距：上、下2.5厘米，左、右3厘米。','page'),{top_cm:2.5,bottom_cm:2.5,left_cm:3,right_cm:3});
+  assert.deepEqual(patch('上、下、左、右均为25毫米','page'),{top_cm:2.5,bottom_cm:2.5,left_cm:2.5,right_cm:2.5});
+  assert.deepEqual(patch('上边距和下边距各 1 英寸，左侧与右侧均 3 cm','page'),{top_cm:2.54,bottom_cm:2.54,left_cm:3,right_cm:3});
+  assert.deepEqual(patch('页边距上下分别为2.5和3cm','page'),{top_cm:2.5,bottom_cm:3});
+  assert.deepEqual(patch('四周2.5cm，左边距3cm','page'),{top_cm:2.5,bottom_cm:2.5,left_cm:3,right_cm:2.5});
+  const partial=R.parse('页边距上下分别为2.5厘米，左右3厘米');
+  assert.ok(partial.warnings.length);
+  assert.deepEqual(R.effective(partial.rules,'page'),{left_cm:3,right_cm:3});
+});
+test('受保护的复合词不会串入正文、各级标题或页面，单独提交不清空原有配置',()=>{
+  const before=R.parse('正文楷体，二级标题三号').rules;
+  const answer=R.parse('只改目录标题黑体三号居中，目录正文宋体小四。',before);
+  assert.deepEqual(answer.rules,before);
+  assert.equal(answer.changes.length,0);
+  assert.ok(answer.warnings.length);
+  const mixed=R.parse('封面标题黑体，目录正文楷体，正文小四。页脚页码居中');
+  assert.deepEqual(mixed.rules.selected,{body:['size']});
+  assert.deepEqual(patch('封面页边距2厘米，页眉距顶端1.5cm','page'),{header_cm:1.5});
+  assert.deepEqual(patch('目录标题黑体，三号居中','body'),{});
+});
+
+test('院校条目区分页边距、英文本科、学位层次，不补齐来源缺项',()=>{
+  const read=(id,scope)=>R.effective(schools.find(s=>s.id===id).create(),scope);
+  assert.equal(read('shnu-english-2025','reference').hanging,0);
+  assert.deepEqual(read('shnu-english-2025','page'),{});
+  assert.equal(read('nwsuaf-grad-2024','body').font,undefined);
+  assert.deepEqual(read('nwsuaf-grad-2024','body').line,{mode:'exact',value:20});
+  assert.deepEqual(read('nwsuaf-grad-2024','reference').line,{mode:'exact',value:16});
+  assert.equal(read('nwsuaf-grad-2024','reference').hanging,undefined);
+  assert.equal(read('nwsuaf-grad-2024','page').footer_cm,1.75);
+  assert.equal(read('zjjc-undergrad-2026','body').line.value,1.25);
+  assert.equal(read('sxu-undergrad-2025','page').left_cm,undefined);
+  assert.equal(read('scnu-master','heading2').size,15);
+});
+
+test('页边距漏写单位或个别数值时明确提示，不把方向缺项当作全部读完',()=>{
+  const incomplete=R.parse('页边距上、下2.5厘米，左、右3');
+  assert.ok(incomplete.warnings.length);
+  assert.deepEqual(R.effective(incomplete.rules,'page'),{top_cm:2.5,bottom_cm:2.5});
+  const four=R.parse('上、下、左、右分别为2.5、2、3、2.5厘米');
+  assert.deepEqual(R.effective(four.rules,'page'),{top_cm:2.5,bottom_cm:2,left_cm:3,right_cm:2.5});
+  assert.equal(four.warnings.length,0);
+  assert.ok(R.parse('正文宋体，左右边距分别为3cm、4cm').warnings.length===0);
+  assert.deepEqual(patch('页边距上2.5cm下2.5cm左3cm右3cm','page'),{top_cm:2.5,bottom_cm:2.5,left_cm:3,right_cm:3});
+});
+test('标题的保护范围包含分隔空格、脚注、尾注和封面内正文',()=>{
+  for(const text of ['目 录标题黑体三号','脚注正文小五宋体','封面页正文楷体','尾注标题黑体','图目录标题居中']){
+    const r=R.parse(text);
+    assert.ok(r.warnings.length,text);
+    assert.equal(r.changes.length,0,text);
+  }
+  assert.deepEqual(patch('页脚距底端1.2厘米，正文首行缩进2字符','body'),{first_line:2});
+});
+
+test('分别指定支持逗号值列表，明确区分常规要求和逐对象操作',()=>{
+  const directions=R.parse('页边距上、下、左、右分别为3cm，2.5cm，2.6cm，2.6cm，正文宋体。');
+  assert.deepEqual(R.effective(directions.rules,'page'),{top_cm:3,bottom_cm:2.5,left_cm:2.6,right_cm:2.6});
+  assert.deepEqual(R.effective(directions.rules,'body'),{font:'宋体'});
+  const layout=R.parse('表格改为三线表，浮动图转为嵌入，页码改罗马数字。');
+  assert.deepEqual(layout.changes,[]);
+  assert.ok(layout.warnings.every(w=>w.includes('图表与分页')));
 });
