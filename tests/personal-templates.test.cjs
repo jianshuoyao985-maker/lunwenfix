@@ -28,8 +28,8 @@ test('空白起步只写明示属性，复制模板时保持原始配置独立',
   const a=personal.compile(engine.defaults(),'正文楷体，页边距下 2.7 厘米');
   assert.deepEqual(engine.effective(a.rules,'body'),{font:'楷体'});
   assert.deepEqual(engine.effective(a.rules,'page'),{bottom_cm:2.7});
-  const builtIn=schools[0].create(), b=personal.compile(builtIn,'正文改为仿宋');
-  assert.equal(b.rules.mode,'full');
+  const builtIn=schools.find(s=>s.id==='shnu-business-202610').create(), b=personal.compile(builtIn,'正文改为仿宋');
+  assert.equal(b.rules.mode,'selected');
   assert.equal(b.rules.sections.body.font,'仿宋');
   assert.equal(builtIn.sections.body.font,'宋体');
   assert.notEqual(personal.compile(builtIn,'').rules,builtIn);
@@ -119,7 +119,7 @@ test('跨标签页编辑和删除时发现冲突，不静默覆盖',()=>{
 });
 
 test('手动覆盖和清空单项不影响全篇模式下的其他值，也不修改来源模板',()=>{
-  const orig=schools[0].create();
+  const orig={...engine.defaults(),mode:'full'};
   const out=personal.adjust(orig,{body:{font:'楷体',line:null},page:{footer_cm:1.2},table:{size:11}});
   assert.equal(out.mode,'selected');
   assert.equal(engine.effective(out,'body').font,'楷体');
@@ -127,5 +127,23 @@ test('手动覆盖和清空单项不影响全篇模式下的其他值，也不�
   assert.deepEqual(engine.effective(out,'table'),{size:11});
   assert.equal(engine.effective(out,'page').footer_cm,1.2);
   assert.deepEqual(engine.effective(out,'reference'),engine.effective(orig,'reference'));
-  assert.deepEqual(orig,schools[0].create());
+  assert.deepEqual(orig,{...engine.defaults(),mode:'full'});
+});
+
+test('个人模板保留类别，同校同名可分学历，同一类别不会静默覆盖',()=>{
+  const {store,draft}=setup();
+  const values={...draft,variant:'2027 届'};
+  const first=store.save({...values,level:'专科'});
+  const second=store.save({...values,level:'本科'});
+  assert.notEqual(first.id,second.id);
+  assert.equal(personal.decode(personal.encode(first)).level,'专科');
+  assert.match(personal.displayName(second),/本科/);
+  assert.throws(()=>store.save({...values,level:'本科'}),/同名/);
+  assert.throws(()=>store.save({...values,level:'错误字符'}),/类别/);
+  const legacy=store.save(draft);
+  assert.equal(personal.category(legacy),'本科');
+  assert.equal(personal.category({variant:'初版'}),'通用');
+  assert.equal(personal.category({variant:'硕士与博士'}),'硕士 / 博士');
+  assert.equal(personal.category({variant:'专科升本科',level:'本科'}),'本科');
+  assert.throws(()=>personal.decode(JSON.stringify({...JSON.parse(personal.encode(first)),level:['博士']})));
 });

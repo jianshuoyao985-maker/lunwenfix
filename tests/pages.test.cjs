@@ -58,3 +58,23 @@ test('工作台和手机底栏的五个步骤一致，专项链接提供实际�
   }
   assert.match(text('config.js'),/LUNWENFIX_API_BASE\s*=\s*""/);
 });
+
+test('工作台与模板页提供相同的搜索入口和五种类别，个人模板也能标注类别',()=>{
+  const labels=['专科','本科','硕士','博士','通用'];
+  for(const file of ['index.html','school-templates.html']){
+    const html=text(file);
+    assert.match(html,/id="schoolSearch" type="search"/);
+    assert.match(html,/id="schoolMatches" role="status"/);
+    const group=html.match(/id="schoolLevel"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(group,file);
+    assert.deepEqual(Array.from(group.matchAll(/<button[^>]*value="([^"]*)"[^>]*>/g),m=>m[1]),['',...labels]);
+    const scripts=Array.from(html.matchAll(/<script src="\.\/([^?"]+)/g),m=>m[1]);
+    const main=scripts.indexOf(file==='index.html'?'school-library.js':'guides.js');
+    assert.ok(main>0);
+    for(const dependency of ['school-templates.js','school-search.js']){
+      assert.ok(scripts.includes(dependency)&&scripts.indexOf(dependency)<main,file+' 缺少 '+dependency);
+    }
+  }
+  const form=text('index.html').match(/id="customSchoolLevel"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+  for(const label of labels)assert.ok(form?.includes('>'+label+'</option>'),label);
+});

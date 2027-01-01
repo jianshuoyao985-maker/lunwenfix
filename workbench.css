@@ -134,22 +134,11 @@
   .coverage-metric {flex-direction:row;gap:8px;}
 }
 
-.catalog-search label {font-size:14px;font-weight:650;color:var(--deep);}
-.catalog-filters {display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:10px;margin-block:6px;}
-.catalog-filters input,.catalog-filters select {font-size:16px;min-width:0;width:100%;height:46px;border-radius:12px;border:1px solid var(--control-line);padding:6px 10px;background:var(--paper);color:var(--ink);}
-#schoolPicker,#schoolSelect {min-width:0;max-width:100%;}
-#schoolPicker {display:grid;gap:6px;font-size:14px;font-weight:600;}
-#schoolSelect {width:100%;height:46px;text-overflow:ellipsis;}
 .source-entry {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:8px 0;font-size:13px;color:var(--muted);}
 .source-entry a {font-size:14px;font-weight:700;}
 .catalog-contribute {margin-top:18px;padding:16px;border-radius:14px;background:var(--wash);}
 .catalog-contribute .school-note {margin:4px 0;}
 @media(max-width:540px){
-  .catalog-filters {grid-template-columns:minmax(0,1fr) 104px;gap:6px;}
-  .catalog-filters input {font-size:16px;}
-  .catalog-filters input::placeholder {font-size:13px;}
-  .catalog-filters select {padding:4px;font-size:15px;}
-  #schoolSelect {font-size:15px;}
   .school-dialog .library-toolbar {gap:6px;}
 }
 

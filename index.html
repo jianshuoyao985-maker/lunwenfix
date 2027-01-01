@@ -41,14 +41,16 @@
   <link rel="manifest" href="./manifest.webmanifest">
 
   <link rel="stylesheet" href="./styles.css?v=review-2">
-  <link rel="stylesheet" href="./workbench.css?v=review-2">
+  <link rel="stylesheet" href="./workbench.css?v=schools-1">
   <script src="./config.js" defer></script>
   <script src="./jszip.min.js" defer></script>
   <script src="./rules.js?v=review-2" defer></script>
-  <script src="./school-templates.js?v=review-2" defer></script>
-  <script src="./personal-templates.js?v=review-2" defer></script>
+  <link rel="stylesheet" href="./school-search.css?v=schools-1">
+  <script src="./school-templates.js?v=schools-1" defer></script>
+  <script src="./school-search.js?v=schools-1" defer></script>
+  <script src="./personal-templates.js?v=schools-1" defer></script>
   <script src="./template-fields.js?v=review-2" defer></script>
-  <script src="./school-library.js?v=review-2" defer></script>
+  <script src="./school-library.js?v=schools-1" defer></script>
   <script src="./audit.js?v=review-2" defer></script>
   <script src="./preview.js?v=review-2" defer></script>
   <script src="./audit-ui.js?v=review-2" defer></script>
@@ -58,7 +60,7 @@
   <script src="./local-files.js" defer></script>
   <script src="./downloads.js?v=review-2" defer></script>
   <script src="./site.js?v=review-2" defer></script>
-  <script src="./app.js?v=review-2" defer></script>
+  <script src="./app.js?v=schools-1" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -212,7 +214,7 @@
           <a href="./three-line-table.html"><span>04</span><div><strong>Word 三线表</strong><small>设置表头、边框与跨页规则</small></div><b aria-hidden="true">↗</b></a>
           <a href="./reference-indent.html"><span>05</span><div><strong>参考文献悬挂缩进</strong><small>对齐多行文献条目</small></div><b aria-hidden="true">↗</b></a>
           <a href="./word-page-numbers.html"><span>06</span><div><strong>论文分节与页码</strong><small>排查重新编号和空白页</small></div><b aria-hidden="true">↗</b></a>
-          <a href="./school-templates.html"><span>07</span><div><strong>学校论文模板库</strong><small>按学院、学历和年份查找</small></div><b aria-hidden="true">↗</b></a>
+          <a href="./school-templates.html"><span>07</span><div><strong>学校论文模板库</strong><small>按校名、简称和学历搜索</small></div><b aria-hidden="true">↗</b></a>
         </nav>
       </section>
 
@@ -430,21 +432,40 @@
         <p class="school-note">我的模板只保存在此浏览器，可导出后在其他设备导入。</p>
         <p class="library-feedback" id="libraryFeedback" role="status" hidden></p>
         <p class="library-feedback is-error" id="libraryWarning" role="alert" hidden></p>
-        <div class="catalog-search">
-          <label for="schoolSearch">查找学校模板</label>
-          <div class="catalog-filters">
-            <input id="schoolSearch" type="search" autocomplete="off" maxlength="100" placeholder="学校、学院、年份或关键词">
-            <select class="rule-select" id="schoolLevel" aria-label="筛选学历或模板来源">
-              <option value="">全部模板</option><option>本科</option><option>硕士</option><option>博士</option><option>我的模板</option>
-            </select>
+        <div class="catalog-search" id="catalogSearch" role="search" aria-label="搜索学校模板">
+          <div class="catalog-heading">
+            <label for="schoolSearch">搜索学校模板</label>
+            <button type="button" class="text-button" data-reset hidden>清除筛选</button>
           </div>
-          <p id="schoolMatches" role="status" class="school-note"></p>
+          <div class="catalog-filters">
+            <div class="catalog-input">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+              <input id="schoolSearch" type="search" autocomplete="off" spellcheck="false" maxlength="100" enterkeyhint="search" placeholder="校名、简称、学院或年份" aria-controls="schoolResults" aria-describedby="schoolMatches">
+            </div>
+            <select class="rule-select" id="schoolOrigin" data-origin aria-label="筛选模板来源">
+              <option value="">全部来源</option><option>内置模板</option><option>我的模板</option>
+            </select>
+            <select class="rule-select" data-region id="schoolRegion" aria-label="筛选学校所在地区"><option value="">全部地区</option></select>
+          </div>
+          <div class="catalog-levels" id="schoolLevel" role="group" aria-label="筛选模板类别">
+            <button type="button" value="" aria-pressed="true">全部</button>
+            <button type="button" value="专科" aria-pressed="false">专科</button>
+            <button type="button" value="本科" aria-pressed="false">本科</button>
+            <button type="button" value="硕士" aria-pressed="false">硕士</button>
+            <button type="button" value="博士" aria-pressed="false">博士</button>
+            <button type="button" value="通用" aria-pressed="false">通用</button>
+          </div>
+          <div class="catalog-meta">
+            <p id="schoolMatches" role="status"></p>
+            <span>试试“北大 硕士”或“SHNU”</span>
+          </div>
+          <div id="schoolResults" class="catalog-results" data-results role="group" aria-label="匹配的模板" hidden></div>
         </div>
+        <label id="schoolPicker">选择学校及版本<select id="schoolSelect" class="rule-select"></select></label>
         <div id="catalogMatch">
-        <label id="schoolPicker" hidden>选择模板<select id="schoolSelect" class="rule-select"></select></label>
         <div class="school-name">
           <span class="school-symbol"><svg class="icon" aria-hidden="true"><use href="#icon-school"/></svg></span>
-          <h3 id="schoolName"></h3><span class="tag" id="schoolTag">参考模板</span>
+          <h3 id="schoolName"></h3><span class="degree-badge" id="schoolDegree"></span><span class="tag" id="schoolTag">参考模板</span>
         </div>
         <p class="school-note" id="schoolDescription">请以所在学院当年的论文格式要求为准。</p>
         <p class="source-entry" id="sourceEntry" hidden><a rel="noopener noreferrer" target="_blank" id="sourceLink">查看校方原文 ↗</a><span id="sourceVersion"></span></p>
@@ -462,6 +483,7 @@
         </div>
         <div class="catalog-contribute">
           <strong>还没有你的学校？</strong>
+          <button class="text-button" type="button" id="newSchoolFromSearch" hidden>用搜索词新建模板</button>
           <p class="school-note">可以在本机新增模板，也可以提供校方公开规范链接。核对适用学院、年份和字段后再收录，请勿发送论文或个人信息。</p>
           <a id="contributeTemplate" class="text-button">邮件提交公开规范 ↗</a>
         </div>
@@ -469,7 +491,11 @@
       <form id="schoolForm" class="school-form" autocomplete="off" hidden novalidate>
         <div class="school-identity">
           <label>学校名称<input id="customSchoolName" type="text" required maxlength="60" placeholder="如 上海师范大学"></label>
-          <label>版本说明（选填）<input id="customSchoolVariant" maxlength="40" type="text" placeholder="如 教育学院 · 2026 本科"></label>
+          <label>模板类别<select id="customSchoolLevel" class="rule-select">
+            <option>专科</option><option>本科</option><option>硕士</option><option>博士</option><option selected>通用</option>
+            <option>硕士 / 博士</option><option>专科 / 本科</option>
+          </select></label>
+          <label class="school-variant">版本说明（选填）<input id="customSchoolVariant" type="text" maxlength="40" placeholder="如 教育学院 · 2027 届"></label>
         </div>
         <div class="school-source">
           <div>

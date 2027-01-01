@@ -6,7 +6,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   const store=personal.open(), builtins=window.LunwenSchools;
   const modal=$('schoolDialog'), picker=$('schoolSelect'), form=$('schoolForm');
   const source=$('schoolSource'), text=$('schoolText'), content=$('schoolContent');
-  const name=$('customSchoolName'), variant=$('customSchoolVariant');
+  const name=$('customSchoolName'), variant=$('customSchoolVariant'), degree=$('customSchoolLevel');
   const buttons=document.querySelectorAll('[data-school-library]');
   let catalog=[], previous=null, bases=new Map(), mode='browse', readSerial=0;
   const manual=window.LunwenTemplateFields(()=>{
@@ -24,44 +24,24 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     $('libraryFeedback').classList.toggle('is-error',error);
     if (message) content.scrollTop=0;
   }
-  const search=$('schoolSearch'),level=$('schoolLevel');
+  const search=$('schoolSearch');
+  const finder=window.LunwenSchoolSearch.mount($('catalogSearch'),picker,school=>{
+    feedback();
+    $('catalogMatch').hidden=!school;
+    $('applySchool').disabled=!school;
+    $('newSchoolFromSearch').hidden=Boolean(school)||!search.value.trim();
+    if(school)preview();
+    else $('schoolApplyHint').textContent='请调整筛选条件或新增模板。';
+  });
   $('contributeTemplate').href='mailto:1821123540@qq.com?subject='+encodeURIComponent('论文 Fix 学校模板建议')+
     '&body='+encodeURIComponent('学校及学院　\n学历或专业　\n适用年份　\n校方公开规范链接　\n需要特别核对的格式　\n\n请勿附上论文、学号等个人信息。');
-  function filterCatalog(preferred) {
-    const tokens=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const found=catalog.filter(item=>{
-      const words=label(item).toLowerCase();
-      return tokens.every(t=>words.includes(t)) && (!level.value || (level.value==='我的模板'?item.personal:words.includes(level.value)));
-    });
-    picker.replaceChildren();
-    for(const [title,group] of [['我的模板',found.filter(i=>i.personal)],['内置参考',found.filter(i=>!i.personal)]]){
-      if(!group.length)continue;
-      const options=document.createElement('optgroup');
-      options.label=title;
-      for(const item of group)options.append(new Option(label(item),item.id));
-      picker.append(options);
-    }
-    $('catalogMatch').hidden=!found.length;
-    $('schoolMatches').textContent=found.length?'找到 '+found.length+' 个模板 · '+new Set(found.map(item=>item.name)).size+' 所学校':'没有匹配的模板。试试简称以外的关键词，或添加本校模板。';
-    $('schoolPicker').hidden=false;
-    $('applySchool').disabled=!found.length;
-    if(!found.length){$('schoolApplyHint').textContent='请调整筛选条件或新增模板。';return;}
-    picker.value=found.some(item=>item.id===preferred)?preferred:picker.options[0].value;
-  }
   function refresh(preferred) {
     const {items,warning}=store.list();
     catalog=[...builtins,...items];
-    search.value='';level.value='';
-    filterCatalog(preferred);
+    finder.refresh(catalog,preferred||'shnu-business-202610');
     $('libraryWarning').hidden=!warning;
     $('libraryWarning').textContent=warning;
   }
-  function searchCatalog(){
-    filterCatalog(picker.value);
-    if(current())preview(false);
-  }
-  search.addEventListener('input',searchCatalog);
-  level.addEventListener('change',searchCatalog);
   function view(next,title) {
     mode=next;
     $('schoolTitle').textContent=title;
@@ -81,48 +61,32 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     desc.textContent=value;
     list.append(term,desc);
   }
-  function preview(scroll=true) {
+  function preview() {
     const school=current(), template=engine.validate(school.create());
     const highlights=$('schoolHighlights'), details=$('schoolRules');
     const rows=engine.summary(template);
     highlights.replaceChildren(); details.replaceChildren();
     $('schoolName').textContent=school.name;
-    $('schoolTag').textContent=school.personal?'我的模板':school.source?'据公开规范整理':'历史参考';
+    $('schoolDegree').textContent=personal.category(school);
+    $('schoolTag').textContent=school.personal?'我的模板':school.source?'据校方规范整理':'基础排版';
+    const detail=school.variant.split(' · ').filter(part=>part!==personal.category(school)).join(' · ');
     $('schoolDescription').textContent=school.personal
-      ? [school.variant,scope(template)].filter(Boolean).join(' · ')
-      : [school.variant,school.note,'请以本学院当年规范为准。'].filter(Boolean).join(' · ');
+      ? [detail,scope(template)].filter(Boolean).join(' · ')
+      : [detail,school.note].filter(Boolean).join(' · ');
     $('sourceEntry').hidden=!school.source;
     $('sourceLink').removeAttribute('href');
     if(school.source){
       $('sourceLink').href=school.source;
-      $('sourceVersion').textContent='整理版 v'+school.version+' · 仅启用已列出的属性';
+      $('sourceVersion').textContent=school.verified+' 核对 · 请以学院最新要求为准';
     }
     $('personalActions').hidden=!school.personal;
-    $('schoolApplyHint').textContent='将按「'+scope(template)+'」替换当前设置，可撤回。';
+    $('schoolApplyHint').textContent=scope(template)+' · 应用后可撤回';
     $('schoolDraft').hidden=!getState().pending;
     for (const row of rows) appendRow(details,row.label,row.value);
-    if (school.personal || template.mode==='selected') {
-      const active=rows.filter(row=>row.active);
-      for (const row of active.slice(0,3)) appendRow(highlights,row.label,row.value);
-      if (active.length>3) appendRow(highlights,'其他设置','另有 '+(active.length-3)+' 类，展开下方完整设置查看。');
-    } else {
-      const sizes={16:'三号',14:'四号',12:'小四',10.5:'五号'};
-      const size=style=>sizes[style.size]||style.size+' 磅';
-      const body=template.sections.body;
-      const line=body.line.mode==='multiple'?body.line.value+' 倍行距':
-        (body.line.mode==='exact'?'固定':'最小')+body.line.value+' 磅';
-      appendRow(highlights,'正文',body.font+' '+size(body)+'，'+line);
-      appendRow(highlights,'首行缩进',body.first_line+' 字符');
-      const headings=[1,2,3].map(n=>template.sections['heading'+n]);
-      const sameFont=headings.every(s=>s.font===headings[0].font);
-      appendRow(highlights,'一至三级标题',sameFont ? headings[0].font+' '+headings.map(size).join(' / ')
-        : headings.map(s=>s.font+' '+size(s)).join(' · '));
-      const {top_cm:top,bottom_cm:bottom,left_cm:left,right_cm:right,paper}=template.page;
-      const paired=top!==null && left!==null && top===bottom && left===right && paper==='keep';
-      appendRow(highlights,paired?'页边距':'页面',paired?'上下 '+top+' cm，左右 '+left+' cm':rows.find(r=>r.scope==='page').value);
-    }
+    const active=rows.filter(row=>row.active);
+    for (const row of active.slice(0,3)) appendRow(highlights,row.label,row.value);
+    if (active.length>3) appendRow(highlights,'其他设置','另有 '+(active.length-3)+' 类，展开下方完整设置查看。');
     $('schoolDetails').open=false;
-    if(scroll)content.scrollTop=0;
   }
   function clearDraft() {
     readSerial++;
@@ -142,12 +106,23 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     clearDraft();
     refresh(preferred);
     view('browse','学校模板库');
-    preview();
     feedback(message);
   }
-  function open(useCurrent=false) {
+  function open(useCurrent=false,requestedId=null) {
+    if(!modal.showModal)return;
     const {schoolId}=getState();
-    browse(schoolId||picker.value);
+    const requested=requestedId&&builtins.find(item=>item.id===requestedId);
+    browse(requested?.id||schoolId||picker.value);
+    if(requestedId&&!requested){
+      const prompt=new Option('请重新选择学校及版本','',true,true);
+      prompt.disabled=true;
+      picker.prepend(prompt);
+      picker.value='';
+      $('catalogMatch').hidden=true;
+      $('applySchool').disabled=true;
+      $('schoolApplyHint').textContent='请选择可用的模板。';
+      feedback('链接中的模板已下架或不存在，请按学校和类别重新选择。',true);
+    }
     modal.showModal();
     if (useCurrent) edit('current');
   }
@@ -216,6 +191,10 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
     $('saveSchool').textContent=previous?'保存修改':'保存模板';
     name.value=initial?.name||'';
     variant.value=initial?.variant||'';
+    const filter=finder.category();
+    const active=action==='current'&&find(getState().schoolId);
+    degree.value=initial?personal.category(initial):active?personal.category(active):filter||'通用';
+    if(!degree.value)degree.value='通用';
     source.replaceChildren();
     const addBase=(key,title,rules)=>{
       bases.set(key,engine.validate(rules));
@@ -247,7 +226,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
         onApply({id:null,name:'本次格式设置',temporary:true,create:()=>draft.rules});
         return;
       }
-      const item=store.save({name:name.value,variant:variant.value,rules:draft.rules},previous);
+      const item=store.save({name:name.value,variant:variant.value,level:degree.value,rules:draft.rules},previous);
       browse(item.id,'已保存到此浏览器，点击下方按钮即可应用。');
       onCatalogChange();
       $('applySchool').focus({preventScroll:true});
@@ -358,7 +337,12 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   $('saveCurrentTemplate').addEventListener('click',()=>open(true));
   $('closeSchool').addEventListener('click',()=>modal.close());
   modal.addEventListener('close',()=>{if (!modal.open) clearDraft();});
-  picker.addEventListener('change',()=>{feedback();preview(false);});
+  $('newSchoolFromSearch').addEventListener('click',()=>{
+    const query=search.value.trim();
+    edit('new');
+    name.value=query.slice(0,name.maxLength);
+    name.select();
+  });
   $('addSchool').addEventListener('click',()=>edit('new'));
   $('editSchool').addEventListener('click',()=>edit('edit'));
   $('importSchool').addEventListener('click',()=>$('schoolFile').click());
@@ -381,7 +365,10 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   for (const field of [name,variant]) field.addEventListener('input',()=>{
     if (field.hasAttribute('aria-invalid')) showError();
   });
-  source.addEventListener('change',recompute);
+  source.addEventListener('change',()=>{
+    if(source.value==='copy'&&current())degree.value=personal.category(current());
+    recompute();
+  });
   text.addEventListener('input',event=>{if(!event.isComposing)recompute();});
   text.addEventListener('compositionend',recompute);
   form.addEventListener('submit',save);
@@ -400,6 +387,7 @@ window.LunwenSchoolLibrary = ({getState,onApply,onCatalogChange}) => {
   refresh();
   return {
     find,
+    openPublic:id=>open(false,id),
     setDisabled(disabled,canSave) {
       for (const button of buttons) {
         button.hidden=!modal.showModal;

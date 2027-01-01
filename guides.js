@@ -33,19 +33,26 @@
     });
   }else if(tool==='schools'){
     const picker=$('schoolMini');
-    for(const s of window.LunwenSchools)picker.add(new Option(s.name+' · '+s.variant,s.id));
-    picker.value='shnu-english-2025';
-    function display(){
-      const item=window.LunwenSchools.find(s=>s.id===picker.value);
+    const finder=window.LunwenSchoolSearch.mount($('catalogSearch'),picker,item=>{
       const list=$('miniRules');list.replaceChildren();
+      $('miniPreview').hidden=!item;
+      $('schoolSourceMini').removeAttribute('href');
+      $('useSchool').removeAttribute('href');
+      if(!item){setLink({});return;}
+      $('miniTitle').textContent=[item.name,item.variant].join(' · ');
+      $('miniNote').textContent=item.note;
       for(const r of window.LunwenRules.summary(item.create()).filter(r=>r.active).slice(0,3)){
         const dt=document.createElement('dt'),dd=document.createElement('dd');
         dt.textContent=r.label;dd.textContent=r.value;list.append(dt,dd);
       }
       $('schoolSourceMini').hidden=!item.source;
-      if(item.source)$('schoolSourceMini').href=item.source;
+      if(item.source){
+        $('schoolSourceMini').href=item.source;
+        $('schoolSourceMini').textContent='查看校方原文 ↗（'+item.verified+' 核对）';
+      }
       setLink({school:item.id});
-    }
-    picker.addEventListener('change',display);display();
+      $('useSchool').href=link.href;
+    });
+    finder.refresh(window.LunwenSchools,'shnu-business-202610');
   }
 })();

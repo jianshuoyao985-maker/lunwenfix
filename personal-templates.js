@@ -8,8 +8,10 @@ globalThis.LunwenPersonalTemplates = (() => {
   const maxBytes = 64 * 1024;
   const localId = /^personal-[a-f0-9]{32}$/;
   const invalidFile = () => new Error('无法识别模板，请选择从论文 Fix 导出的模板 JSON 文件。');
-  const displayName = item => item.variant ? item.name+' · '+item.variant : item.name;
-  const identity = item => JSON.stringify([item.name,item.variant].map(value =>
+  const levels=['专科','本科','硕士','博士','通用','硕士 / 博士','专科 / 本科'];
+  const category=item=>item.level||levels.slice(0,4).filter(value=>item.variant?.includes(value)).join(' / ')||'通用';
+  const displayName = item => [item.name,item.personal&&!item.variant?.includes(category(item))?category(item):'',item.variant].filter(Boolean).join(' · ');
+  const identity = item => JSON.stringify([item.name,category(item),item.variant].map(value =>
     value.normalize('NFKC').replace(/\s/g,'').toLowerCase()));
   function cleanLabel(input, limit, field) {
     if (typeof input !== 'string' || input.length > limit || /[<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(input)) {
@@ -17,20 +19,21 @@ globalThis.LunwenPersonalTemplates = (() => {
     }
     return input.trim().replace(/\s+/g,' ');
   }
-  function validate({name,variant='',rules}) {
+  function validate({name,variant='',level,rules}) {
     name = cleanLabel(name,60,'学校名称');
     if (!name) throw new Error('请填写学校名称。');
     variant = cleanLabel(variant,40,'版本说明');
     rules = engine.validate(rules);
     if (!engine.summary(rules).some(row=>row.active)) throw new Error('请至少设置一项需要调整的格式。');
-    return {format,version:1,name,variant,rules};
+    if (level!==undefined&&!levels.includes(level)) throw new Error('模板类别无效。');
+    return {format,version:1,name,variant,...(level?{level}:{}),rules};
   }
   function decode(text) {
     if (typeof text!=='string' || text.length>maxBytes || new TextEncoder().encode(text).length>maxBytes) throw invalidFile();
     let data;
     try {data=JSON.parse(text.replace(/^\uFEFF/,''));} catch (_) {throw invalidFile();}
     if (data?.format!==format || data.version!==1 || !data.rules?.mode ||
-        Object.keys(data).some(k=>!['format','version','name','variant','rules'].includes(k))) throw invalidFile();
+        Object.keys(data).some(k=>!['format','version','name','variant','level','rules'].includes(k))) throw invalidFile();
     return validate(data);
   }
   function createId() {
@@ -39,10 +42,10 @@ globalThis.LunwenPersonalTemplates = (() => {
   }
   function entry(id,raw) {
     const data=decode(raw);
-    return {id,personal:true,name:data.name,variant:data.variant,revision:raw,create:()=>engine.validate(data.rules)};
+    return {id,personal:true,name:data.name,variant:data.variant,level:data.level,revision:raw,create:()=>engine.validate(data.rules)};
   }
   function encode(item) {
-    return JSON.stringify(validate({name:item.name,variant:item.variant,rules:item.create()}),null,2);
+    return JSON.stringify(validate({name:item.name,variant:item.variant,level:item.level,rules:item.create()}),null,2);
   }
   function compile(base,text) {
     if (!text.trim()) return {rules:engine.validate(base),warnings:[]};
@@ -134,6 +137,6 @@ globalThis.LunwenPersonalTemplates = (() => {
     }
     return {list,save,remove:item=>write(item.id,item.revision,null)};
   }
-  return {open,compile,adjust,encode,decode,displayName,prefix,maxBytes};
+  return {open,compile,adjust,encode,decode,displayName,category,prefix,maxBytes};
 })();
 if (typeof module!=='undefined') module.exports=globalThis.LunwenPersonalTemplates;

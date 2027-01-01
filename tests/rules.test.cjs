@@ -7,28 +7,29 @@ test('学校模板编号唯一，每次生成独立有效的配置，公开来�
   for (const school of schools) {
     const first=school.create(), second=school.create();
     assert.deepEqual(R.validate(first),first);
-    if(school.id==='shnu')assert.equal(first.mode,'full');
+    if(school.general)assert.equal(school.source,null);
     else {
       assert.match(school.source,/^https:\/\/[\w.-]+\.edu\.cn\//);
-      assert.equal(first.mode,'selected');
-      assert.ok(R.summary(first).some(r=>r.active) && R.summary(first).some(r=>!r.active));
+      assert.match(school.verified,/^20\d\d-\d\d-\d\d$/);
     }
+    assert.equal(first.mode,'selected');
+    assert.ok(R.summary(first).some(r=>r.active) && R.summary(first).some(r=>!r.active));
     first.sections.body.line.value=3;
     first.page.left_cm=6;
     assert.deepEqual(second,school.create());
   }
 });
-test('上海师范大学参考模板保留首版排版参数，支持继续修改', () => {
-  const template=schools.find(item=>item.id==='shnu').create();
-  assert.equal(template.sections.body.font,'宋体');
-  assert.equal(template.sections.body.size,12);
-  assert.deepEqual(template.sections.body.line,{mode:'multiple',value:1.5});
-  assert.equal(template.sections.body.first_line,2);
-  assert.deepEqual([1,2,3].map(n=>template.sections['heading'+n].size),[16,14,12]);
-  assert.deepEqual(template.page,{paper:'keep',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17,header_cm:null,footer_cm:null,gutter_cm:null});
+test('上海师范大学商学院沿用当前学院文件中的参数，编辑不影响原模板', () => {
+  const template=schools.find(item=>item.id==='shnu-business-202610').create();
+  assert.equal(R.effective(template,'body').font,'宋体');
+  assert.equal(R.effective(template,'body').size,12);
+  assert.deepEqual(R.effective(template,'body').line,{mode:'multiple',value:1.5});
+  assert.equal(R.effective(template,'body').first_line,undefined);
+  assert.deepEqual([1,2,3].map(n=>template.sections['heading'+n].size),[15,14,12]);
+  assert.deepEqual(template.page,{paper:'A4',top_cm:2.54,bottom_cm:2.54,left_cm:3.17,right_cm:3.17,header_cm:1.5,footer_cm:1.75,gutter_cm:0});
   const changed=R.parse('正文改为楷体',template).rules;
   assert.equal(R.effective(changed,'body').font,'楷体');
-  assert.equal(R.effective(changed,'heading1').size,16);
+  assert.equal(R.effective(changed,'heading1').size,15);
   assert.equal(R.effective(changed,'page').left_cm,3.17);
   assert.equal(template.sections.body.font,'宋体');
 });
@@ -135,7 +136,7 @@ test('院校条目区分页边距、英文本科、学位层次，不补齐来�
   assert.equal(read('nwsuaf-grad-2024','page').footer_cm,1.75);
   assert.equal(read('zjjc-undergrad-2026','body').line.value,1.25);
   assert.equal(read('sxu-undergrad-2025','page').left_cm,undefined);
-  assert.equal(read('scnu-master','heading2').size,15);
+  assert.equal(read('scnu-0701','heading2').size,15);
 });
 
 test('页边距漏写单位或个别数值时明确提示，不把方向缺项当作全部读完',()=>{

@@ -856,12 +856,7 @@
     try{window.history.replaceState(null,'',location.pathname);}catch(_){}
     if(tool==='feedback'){$('feedbackEntry').click();return;}
     if(tool==='schools'){
-      const requested=window.LunwenSchools.find(s=>s.id===params.get('school'));
-      document.querySelector('.launch-actions [data-school-library]').click();
-      if(requested){
-        $('schoolSelect').value=requested.id;
-        $('schoolSelect').dispatchEvent(new Event('change'));
-      }
+      library.openPublic(params.get('school'));
       return;
     }
     if(tool==='demo'){$('demoEntry').click();return;}

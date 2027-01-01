@@ -198,6 +198,30 @@ async function run() {
   LunwenDownloads.renderLocal(container,output);
   check(container.querySelector('.checklist-adjusted').textContent.includes('参考文献 · 4 段') && !container.querySelector('.checklist-adjusted').textContent.includes('图题') && container.querySelector('.checklist-preserved').textContent.includes('图题 · 未匹配'),'零命中的配置不计入已处理清单');
   for (const link of container.querySelectorAll('a[download]')) URL.revokeObjectURL(link.href);
+  // Round-trip all public presets through the real OOXML writer using a synthetic document.
+  for(const preset of LunwenSchools){
+    const config=preset.create(), body=LunwenRules.effective(config,'body');
+    const page=LunwenRules.effective(config,'page');
+    const output=await LunwenFormatter.format(file,config);
+    const saved=xml(await part(await unzip(output.blob))), paragraphsOut=paragraphs(saved);
+    const equal=(actual,expected,key)=>{
+      if(actual!==expected)throw new Error(preset.id+' '+key+' 实际 '+actual+'，期望 '+expected);
+    };
+    equal(paragraphsOut.map(p=>p.textContent).join('|'),before.map(p=>p.textContent).join('|'),'正文');
+    const firstRun=first(paragraphsOut[0],'r'), para=paragraphsOut[0];
+    equal(attr(firstRun,'rFonts','eastAsia'),body.font||'宋体','中文字体');
+    equal(attr(firstRun,'rFonts','ascii'),body.latin_font||'Arial','西文字体');
+    equal(attr(firstRun,'sz','val'),String(body.size?body.size*2:32),'字号');
+    const multiple=body.line?.mode==='multiple';
+    equal(attr(para,'spacing','line'),String(body.line?Math.round(body.line.value*(multiple?240:20)):480),'行距');
+    equal(attr(para,'spacing','lineRule'),multiple?'auto':body.line?.mode||'auto','行距类型');
+    for(const key of ['top','bottom','left','right','header','footer','gutter']){
+      const cm=page[key+'_cm'];
+      const expected=cm==null?attr(original,'pgMar',key):String(Math.round(cm*1440/2.54));
+      equal(attr(saved,'pgMar',key),expected,key);
+    }
+  }
+  check(true,'全部 '+LunwenSchools.length+' 个内置模板已生成并回读，检查正文、字体、字号、行距和页面参数');
   log.textContent+='\n全部通过 '+passed+' 项';
   log.dataset.state='pass';
 }
